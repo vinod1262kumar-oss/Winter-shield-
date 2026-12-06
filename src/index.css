@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: #0b192c;
+    background-color: #eef5fc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.winter-backdrop {
+  background-color: #eef5fc;
+  background-image:
+    radial-gradient(960px 520px at 12% -6%, rgba(186, 230, 253, 0.58), transparent 65%),
+    radial-gradient(840px 480px at 92% 4%, rgba(219, 234, 254, 0.72), transparent 62%),
+    linear-gradient(180deg, #f4f9ff 0%, #e7f0fa 100%);
+}
+
+.frosted-panel {
+  background-color: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 197, 238, 0.45);
+  box-shadow:
+    0 12px 32px -16px rgba(11, 25, 44, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
