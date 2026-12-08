@@ -6,7 +6,9 @@ import test from 'node:test';
 import {
   runAdminBootstrapPreflight,
   runPlatformAdminPreflightFromEnv,
+  sanitizePreflightReport,
   type PreflightQueryExecutor,
+  type PreflightReport,
 } from '../server/services/adminBootstrapPreflight.ts';
 import {
   AdminBootstrapError,
@@ -345,4 +347,88 @@ test('Preflight script and service cannot reference or invoke bootstrap write op
     assert.equal(preflightScript.includes(forbiddenSymbol), false);
     assert.equal(preflightService.includes(forbiddenSymbol), false);
   }
+  assert.equal(preflightScript.includes('sanitizePreflightReport'), true);
+  assert.equal(preflightScript.includes('createSanitizedPreflightFailure'), true);
+  assert.equal(preflightScript.includes('{ error: err }'), false);
+  assert.equal(preflightScript.includes('report.'), false);
+});
+
+test('sanitizePreflightReport removes authSubject and profileId, redacts UUIDs and Postgres URIs from reason, and retains safe status fields', async () => {
+  const executor = new InMemoryPreflightExecutor();
+  const uid = crypto.randomUUID().toLowerCase();
+  const profileId = crypto.randomUUID().toLowerCase();
+  executor.authUsers.set(uid, { id: uid, deleted_at: null });
+  executor.profiles.push({
+    id: profileId,
+    auth_subject: uid,
+    role: 'PLATFORM_ADMIN',
+    account_status: 'ACTIVE',
+  });
+
+  const report: PreflightReport = await runAdminBootstrapPreflight(executor, uid);
+  assert.equal(report.authSubject, uid);
+  assert.equal(report.checks.existingProfileForUid.profileId, profileId);
+
+  const sanitized = sanitizePreflightReport(report);
+  const serialized = JSON.stringify(sanitized);
+  const diagnosticLogPayload = JSON.stringify(
+    sanitizeForLog({
+      readOnly: sanitized.readOnly,
+      outcome: sanitized.outcome,
+      canBootstrap: sanitized.canBootstrap,
+      checks: sanitized.checks,
+      reason: sanitized.reason,
+    }),
+  );
+  const uuidPattern =
+    /[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i;
+
+  assert.equal('authSubject' in sanitized, false);
+  assert.equal('profileId' in sanitized.checks.existingProfileForUid, false);
+  assert.equal(serialized.includes(uid), false);
+  assert.equal(serialized.includes(profileId), false);
+  assert.equal(serialized.includes('authSubject'), false);
+  assert.equal(serialized.includes('profileId'), false);
+  assert.equal(uuidPattern.test(serialized), false);
+  assert.equal(uuidPattern.test(diagnosticLogPayload), false);
+  assert.equal(diagnosticLogPayload.includes('authSubject'), false);
+  assert.equal(diagnosticLogPayload.includes('profileId'), false);
+
+  const secretPostgresUri =
+    'postgresql://postgres.ref:SuperSecretPassword99@aws-0.pooler.supabase.com:5432/postgres';
+  const reportWithSensitiveReason: PreflightReport = {
+    ...report,
+    reason: `Profile ${profileId} for subject ${uid} failed over ${secretPostgresUri}`,
+  };
+  const sanitizedReasonReport = sanitizePreflightReport(reportWithSensitiveReason);
+  const sanitizedReasonSerialized = JSON.stringify(sanitizedReasonReport);
+
+  assert.equal(uuidPattern.test(sanitizedReasonSerialized), false);
+  assert.equal(sanitizedReasonSerialized.includes('SuperSecretPassword99'), false);
+  assert.equal(sanitizedReasonSerialized.includes('postgresql://'), false);
+  assert.equal(sanitizedReasonReport.reason.includes('[REDACTED_UUID]'), true);
+  assert.equal(sanitizedReasonReport.reason.includes('[REDACTED_POSTGRES_URI]'), true);
+
+  assert.equal(sanitized.readOnly, true);
+  assert.equal(sanitized.outcome, 'already_bootstrapped');
+  assert.equal(sanitized.canBootstrap, false);
+  assert.equal(sanitized.checks.directUrlConfigured, true);
+  assert.equal(sanitized.checks.directUrlPort, '5432');
+  assert.equal(sanitized.checks.databaseReachable, true);
+  assert.equal(sanitized.checks.readOnlyTransactionActive, true);
+  assert.equal(sanitized.checks.authUsersTableExists, true);
+  assert.equal(sanitized.checks.authUsersReadable, true);
+  assert.equal(sanitized.checks.authUserExists, true);
+  assert.equal(sanitized.checks.authUserNotSoftDeleted, true);
+  assert.equal(sanitized.checks.profilesTableReady, true);
+  assert.equal(sanitized.checks.activePlatformAdminExists, true);
+  assert.equal(sanitized.checks.activePlatformAdminCount, 1);
+  assert.deepEqual(sanitized.checks.existingProfileForUid, {
+    exists: true,
+    role: 'PLATFORM_ADMIN',
+    accountStatus: 'ACTIVE',
+    linkedViaAuthSubject: true,
+  });
+  assert.equal(typeof sanitized.reason, 'string');
+  assert.ok(sanitized.reason.length > 0);
 });
