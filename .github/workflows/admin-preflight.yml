@@ -6,61 +6,61 @@ on:
       - ops/admin-preflight-gha
 
 permissions:
- contents: read
+  contents: read
 
 concurrency:
- group: wintershield-admin-preflight
- cancel-in-progress: false
+  group: wintershield-admin-preflight
+  cancel-in-progress: false
 
 jobs:
- preflight:
-  name: Read-only admin preflight  
-  runs-on: ubuntu-latest
-  timeout-minutes: 5
-  environment: wintershield-preflight
- 
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+  preflight:
+    name: Read-only admin preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: wintershield-preflight
 
-  - name: Set up Bun
-    uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
-  - name: Install dependencies
-    run: bun install --frozen-lockfile
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
 
-  - name: Verify database connection identity
-    env:
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-    run: |
-      node --input-type=module <<'NODE'
-      import pg from 'pg';
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
 
-      const client = new pg.Client({
-        connectionString: process.env.DIRECT_URL,
-        connectionTimeoutMillis: 10000,
-        ssl: { rejectUnauthorized: true }
-      });
+      - name: Verify database connection identity
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
 
-      try {
-        await client.connect();
-        const result = await client.query(
-          'SELECT current_user AS database_role'
-        );
-        console.log('Database role:', result.rows[0].database_role);
-      } finally {
-        await client.end();
-      }
-      NODE
+          const client = new pg.Client({
+            connectionString: process.env.DIRECT_URL,
+            connectionTimeoutMillis: 10000,
+            ssl: { rejectUnauthorized: true }
+          });
 
-  - name: Run read-only preflight
-    env:
-      DIRECT_URL: ${{ secrets.DIRECT_URL }}
-      WINTERSHIELD_ADMIN_PREFLIGHT_UID: ${{ secrets.WINTERSHIELD_ADMIN_PREFLIGHT_UID }}
-    run: |
-      if [ -z "$DIRECT_URL" ] || [ -z "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" ]; then
-        echo "Required GitHub environment secrets are missing."
-        exit 1
-      fi
+          try {
+            await client.connect();
+            const result = await client.query(
+              'SELECT current_user AS database_role'
+            );
+            console.log('Database role:', result.rows[0].database_role);
+          } finally {
+            await client.end();
+          }
+          NODE
 
-      bun run admin:bootstrap:preflight -- --uid "$WINTERSHIELD_ADMIN_PREFLIGHT_UID"
+      - name: Run read-only preflight
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          WINTERSHIELD_ADMIN_PREFLIGHT_UID: ${{ secrets.WINTERSHIELD_ADMIN_PREFLIGHT_UID }}
+        run: |
+          if [ -z "$DIRECT_URL" ] || [ -z "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" ]; then
+            echo "Required GitHub environment secrets are missing."
+            exit 1
+          fi
+
+          bun run admin:bootstrap:preflight -- --uid "$WINTERSHIELD_ADMIN_PREFLIGHT_UID"
