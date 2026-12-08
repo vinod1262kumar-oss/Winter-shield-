@@ -16,9 +16,9 @@ jobs:
  preflight:
   name: Read-only admin preflight  
   runs-on: ubuntu-latest
- timeout-minutes: 5
- environment: wintershield-preflight
-
+  timeout-minutes: 5
+  environment: wintershield-preflight
+ 
 steps:
   - name: Checkout repository
     uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
