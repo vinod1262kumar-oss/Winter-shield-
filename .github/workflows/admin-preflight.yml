@@ -29,6 +29,27 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+       
+      - name: Verify database connection identity
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          bun -e '
+            import postgres from "postgres";
+
+            const sql = postgres(process.env.DIRECT_URL, {
+              max: 1,
+              connect_timeout: 10,
+              ssl: "require"
+            });
+
+            try {
+              const result = await sql`SELECT current_user AS database_role`;
+              console.log("Database role:", result[0].database_role);
+            } finally {
+              await sql.end();
+            }
+          '
 
       - name: Run read-only preflight
         env:
