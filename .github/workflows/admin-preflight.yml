@@ -29,8 +29,8 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-       
-      name: Verify database connection identity
+        
+       -  name: Verify database connection identity
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
         run: |
@@ -50,6 +50,7 @@ jobs:
               await sql.end();
             }
           '
+
 
       - name: Run read-only preflight
         env:
