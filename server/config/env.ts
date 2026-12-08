@@ -1,13 +1,27 @@
 import { z } from 'zod';
+import { normalizePostgresUrl, stripSurroundingQuotes } from './postgresUrl.ts';
 
 export type NodeEnv = 'development' | 'test' | 'production';
+export type SupabaseAuthMode = 'jwks' | 'hs256';
+
+export interface SupabaseAuthConfig {
+  configured: boolean;
+  mode: SupabaseAuthMode | undefined;
+  issuer: string | undefined;
+  jwksUrl: string | undefined;
+  jwtSecret: string | undefined;
+  audience: string;
+}
 
 export interface EnvConfig {
   nodeEnv: NodeEnv;
   port: number;
   databaseUrl: string | undefined;
   databaseConfigured: boolean;
+  directUrl: string | undefined;
+  directUrlConfigured: boolean;
   corsOrigins: string[];
+  supabaseAuth: SupabaseAuthConfig;
 }
 
 export class EnvValidationError extends Error {
@@ -21,24 +35,35 @@ export class EnvValidationError extends Error {
   }
 }
 
-function isValidPostgresUrl(value: string): boolean {
+function parseHttpUrl(
+  raw: string | undefined,
+  options?: { trimTrailingSlash?: boolean },
+): string | null | undefined {
+  const cleaned = stripSurroundingQuotes(raw);
+  if (!cleaned) {
+    return undefined;
+  }
   try {
-    const parsed = new URL(value);
-    const validProtocol = parsed.protocol === 'postgresql:' || parsed.protocol === 'postgres:';
-    return validProtocol && parsed.hostname.length > 0;
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const serialized = parsed.toString();
+    return options?.trimTrailingSlash ? serialized.replace(/\/+$/, '') : serialized;
   } catch {
-    return false;
+    return null;
   }
 }
 
 function parseOriginList(raw: string | undefined): { origins: string[]; invalidItem?: string } {
-  if (!raw || raw.trim() === '') {
+  const cleaned = stripSurroundingQuotes(raw);
+  if (!cleaned) {
     return { origins: [] };
   }
 
-  const parts = raw
+  const parts = cleaned
     .split(',')
-    .map((part) => part.trim())
+    .map((part) => stripSurroundingQuotes(part) ?? '')
     .filter((part) => part.length > 0);
 
   const origins: string[] = [];
@@ -51,7 +76,7 @@ function parseOriginList(raw: string | undefined): { origins: string[]; invalidI
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         return {
           origins: [],
-          invalidItem: 'CORS_ORIGIN entries must use http:// or https:// protocol',
+          invalidItem: 'CORS_ORIGIN entries must use http or https protocol',
         };
       }
       if (!origins.includes(parsed.origin)) {
@@ -83,8 +108,21 @@ const RawEnvSchema = z.object({
       .default(3000),
   ),
   DATABASE_URL: z.string().optional(),
+  DIRECT_URL: z.string().optional(),
   CORS_ORIGIN: z.string().optional(),
   APP_URL: z.string().optional(),
+  SUPABASE_URL: z.string().optional(),
+  SUPABASE_AUTH_ISSUER: z.string().optional(),
+  SUPABASE_JWKS_URL: z.string().optional(),
+  SUPABASE_AUTH_MODE: z.preprocess(
+    (val) => {
+      const cleaned = typeof val === 'string' ? stripSurroundingQuotes(val) : undefined;
+      return cleaned && cleaned.length > 0 ? cleaned.toLowerCase() : undefined;
+    },
+    z.enum(['jwks', 'hs256']).optional(),
+  ),
+  SUPABASE_JWT_SECRET: z.string().optional(),
+  SUPABASE_JWT_AUDIENCE: z.string().optional(),
 });
 
 export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig {
@@ -100,22 +138,31 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
     }
   }
 
-  const rawDatabaseUrlTrimmed = rawEnv.DATABASE_URL?.trim();
-  const rawDatabaseUrl =
-    rawDatabaseUrlTrimmed &&
-    ((rawDatabaseUrlTrimmed.startsWith('"') && rawDatabaseUrlTrimmed.endsWith('"')) ||
-      (rawDatabaseUrlTrimmed.startsWith("'") && rawDatabaseUrlTrimmed.endsWith("'")))
-      ? rawDatabaseUrlTrimmed.slice(1, -1).trim()
-      : rawDatabaseUrlTrimmed;
+  const rawDatabaseUrl = stripSurroundingQuotes(rawEnv.DATABASE_URL);
   let databaseUrl: string | undefined;
   if (rawDatabaseUrl && rawDatabaseUrl.length > 0) {
-    if (!isValidPostgresUrl(rawDatabaseUrl)) {
+    const normalized = normalizePostgresUrl(rawDatabaseUrl);
+    if (!normalized) {
       issues.push({
         field: 'DATABASE_URL',
-        message: 'Must be a valid PostgreSQL connection URI (postgresql:// or postgres://)',
+        message: 'Must be a valid PostgreSQL connection URI (postgresql or postgres scheme)',
       });
     } else {
-      databaseUrl = rawDatabaseUrl;
+      databaseUrl = normalized;
+    }
+  }
+
+  const rawDirectUrl = stripSurroundingQuotes(rawEnv.DIRECT_URL);
+  let directUrl: string | undefined;
+  if (rawDirectUrl && rawDirectUrl.length > 0) {
+    const normalized = normalizePostgresUrl(rawDirectUrl);
+    if (!normalized) {
+      issues.push({
+        field: 'DIRECT_URL',
+        message: 'Must be a valid PostgreSQL connection URI (postgresql or postgres scheme)',
+      });
+    } else {
+      directUrl = normalized;
     }
   }
 
@@ -127,12 +174,83 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
     });
   }
 
+  const supabaseBaseUrl = parseHttpUrl(rawEnv.SUPABASE_URL, { trimTrailingSlash: true });
+  if (supabaseBaseUrl === null) {
+    issues.push({
+      field: 'SUPABASE_URL',
+      message: 'Must be a valid http or https URL',
+    });
+  }
+
+  const explicitIssuer = parseHttpUrl(rawEnv.SUPABASE_AUTH_ISSUER, { trimTrailingSlash: true });
+  if (explicitIssuer === null) {
+    issues.push({
+      field: 'SUPABASE_AUTH_ISSUER',
+      message: 'Must be a valid http or https URL',
+    });
+  }
+
+  const explicitJwksUrl = parseHttpUrl(rawEnv.SUPABASE_JWKS_URL);
+  if (explicitJwksUrl === null) {
+    issues.push({
+      field: 'SUPABASE_JWKS_URL',
+      message: 'Must be a valid http or https URL',
+    });
+  }
+
+  const jwtSecret = stripSurroundingQuotes(rawEnv.SUPABASE_JWT_SECRET);
+  const audience = stripSurroundingQuotes(rawEnv.SUPABASE_JWT_AUDIENCE) || 'authenticated';
+  const explicitMode = parsed.success ? parsed.data.SUPABASE_AUTH_MODE : undefined;
+
+  const derivedIssuer =
+    explicitIssuer || (supabaseBaseUrl ? `${supabaseBaseUrl}/auth/v1` : undefined);
+  const derivedJwksUrl =
+    explicitJwksUrl ||
+    (supabaseBaseUrl ? `${supabaseBaseUrl}/auth/v1/.well-known/jwks.json` : undefined);
+
+  let mode: SupabaseAuthMode | undefined = explicitMode;
+  if (!mode) {
+    if (jwtSecret) {
+      mode = 'hs256';
+    } else if (derivedJwksUrl || derivedIssuer) {
+      mode = 'jwks';
+    }
+  }
+
+  if (mode === 'hs256') {
+    if (!jwtSecret) {
+      issues.push({
+        field: 'SUPABASE_JWT_SECRET',
+        message: 'SUPABASE_JWT_SECRET is required when SUPABASE_AUTH_MODE is hs256',
+      });
+    }
+    if (!derivedIssuer) {
+      issues.push({
+        field: 'SUPABASE_AUTH_ISSUER',
+        message: 'SUPABASE_AUTH_ISSUER or SUPABASE_URL is required when HS256 auth is enabled',
+      });
+    }
+  } else if (mode === 'jwks') {
+    if (!derivedJwksUrl) {
+      issues.push({
+        field: 'SUPABASE_JWKS_URL',
+        message: 'SUPABASE_JWKS_URL or SUPABASE_URL is required when JWKS auth is enabled',
+      });
+    }
+    if (!derivedIssuer) {
+      issues.push({
+        field: 'SUPABASE_AUTH_ISSUER',
+        message: 'SUPABASE_AUTH_ISSUER or SUPABASE_URL is required when JWKS auth is enabled',
+      });
+    }
+  }
+
   if (issues.length > 0 || !parsed.success) {
     throw new EnvValidationError(issues);
   }
 
   const corsOrigins = [...corsCheck.origins];
-  const appUrl = rawEnv.APP_URL?.trim();
+  const appUrl = stripSurroundingQuotes(rawEnv.APP_URL);
   if (appUrl && appUrl !== 'MY_APP_URL') {
     try {
       const parsedAppUrl = new URL(appUrl);
@@ -147,12 +265,26 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
     }
   }
 
+  const authConfigured =
+    (mode === 'hs256' && Boolean(jwtSecret && derivedIssuer)) ||
+    (mode === 'jwks' && Boolean(derivedJwksUrl && derivedIssuer));
+
   return {
     nodeEnv: parsed.data.NODE_ENV,
     port: parsed.data.PORT,
     databaseUrl,
     databaseConfigured: Boolean(databaseUrl),
+    directUrl,
+    directUrlConfigured: Boolean(directUrl),
     corsOrigins,
+    supabaseAuth: {
+      configured: authConfigured,
+      mode: authConfigured ? mode : undefined,
+      issuer: derivedIssuer,
+      jwksUrl: mode === 'jwks' ? derivedJwksUrl : undefined,
+      jwtSecret: mode === 'hs256' ? jwtSecret : undefined,
+      audience,
+    },
   };
 }
 

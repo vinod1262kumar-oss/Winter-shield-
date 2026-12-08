@@ -101,6 +101,82 @@ export function errorHandler(
     return;
   }
 
+  if (typeof err === 'object' && err !== null && 'name' in err) {
+    const errorName = String((err as { name?: unknown }).name);
+    const errorCode =
+      'code' in err && typeof (err as { code?: unknown }).code === 'string'
+        ? (err as { code: string }).code
+        : undefined;
+
+    if (errorName === 'PrismaClientKnownRequestError') {
+      if (errorCode === 'P2002') {
+        const payload = ApiErrorResponseSchema.parse({
+          success: false,
+          error: {
+            code: 'CONFLICT',
+            message: 'A conflicting record already exists.',
+          },
+          requestId: req.requestId,
+        });
+        res.status(409).json(payload);
+        return;
+      }
+
+      if (errorCode === 'P2025') {
+        const payload = ApiErrorResponseSchema.parse({
+          success: false,
+          error: {
+            code: 'NOT_FOUND',
+            message: 'The requested record could not be found.',
+          },
+          requestId: req.requestId,
+        });
+        res.status(404).json(payload);
+        return;
+      }
+
+      logger.error('Database request error handled safely', {
+        requestId: req.requestId,
+        method: req.method,
+        path: req.path,
+        code: errorCode ?? 'PRISMA_KNOWN_ERROR',
+      });
+      const payload = ApiErrorResponseSchema.parse({
+        success: false,
+        error: {
+          code: 'DATABASE_ERROR',
+          message: 'Unable to complete the database operation.',
+        },
+        requestId: req.requestId,
+      });
+      res.status(500).json(payload);
+      return;
+    }
+
+    if (
+      errorName === 'PrismaClientInitializationError' ||
+      errorName === 'PrismaClientUnknownRequestError' ||
+      errorName === 'PrismaClientValidationError'
+    ) {
+      logger.error('Database service failure handled safely', {
+        requestId: req.requestId,
+        method: req.method,
+        path: req.path,
+        errorName,
+      });
+      const payload = ApiErrorResponseSchema.parse({
+        success: false,
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'Database service is temporarily unavailable.',
+        },
+        requestId: req.requestId,
+      });
+      res.status(503).json(payload);
+      return;
+    }
+  }
+
   logger.error('Unhandled API error', {
     requestId: req.requestId,
     method: req.method,

@@ -27,18 +27,79 @@ enum OrganisationApprovalStatus {
   SUSPENDED
 }
 
-model Profile {
-  id            String        @id @default(uuid()) @db.Uuid
-  displayName   String        @map("display_name") @db.VarChar(120)
-  role          ProfileRole   @default(RESIDENT)
-  accountStatus AccountStatus @default(PENDING) @map("account_status")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+enum HelpRequestCategory {
+  HEATING_SHELTER
+  MEDICAL_ASSISTANCE
+  FOOD_WATER
+  POWER_OUTAGE
+  MOBILITY_TRANSPORT
+  WELLBEING_CHECK
+  OTHER
+}
 
-  auditLogs     AuditLog[]    @relation("AuditActor")
+enum HelpRequestPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum VerificationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  CONFIRMED
+  UNABLE_TO_VERIFY
+}
+
+enum AssistanceStatus {
+  NOT_ASSIGNED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  UNABLE_TO_PROVIDE
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum VerificationOutcome {
+  UNDER_REVIEW
+  CONFIRMED
+  UNABLE_TO_VERIFY
+}
+
+enum StatusHistoryTrack {
+  VERIFICATION
+  ASSISTANCE
+}
+
+model Profile {
+  id             String        @id @default(uuid()) @db.Uuid
+  authSubject    String?       @unique @map("auth_subject") @db.VarChar(255)
+  displayName    String        @map("display_name") @db.VarChar(120)
+  role           ProfileRole   @default(RESIDENT)
+  accountStatus  AccountStatus @default(PENDING) @map("account_status")
+  organisationId String?       @map("organisation_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organisation         Organisation?          @relation("OrganisationMembers", fields: [organisationId], references: [id], onDelete: SetNull)
+  auditLogs            AuditLog[]             @relation("AuditActor")
+  helpRequests         EmergencyHelpRequest[] @relation("ResidentHelpRequests")
+  statusChanges        RequestStatusHistory[] @relation("StatusChangedBy")
+  responderAssignments RequestAssignment[]    @relation("AssignedResponder")
+  assignmentsCreated   RequestAssignment[]    @relation("AssignedByActor")
+  verificationRecords  VerificationRecord[]   @relation("VerificationActor")
 
   @@index([role])
   @@index([accountStatus])
+  @@index([organisationId])
   @@map("profiles")
 }
 
@@ -48,6 +109,10 @@ model Organisation {
   approvalStatus OrganisationApprovalStatus @default(PENDING) @map("approval_status")
   createdAt      DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  members             Profile[]            @relation("OrganisationMembers")
+  assignments         RequestAssignment[]  @relation("AssignedOrganisation")
+  verificationRecords VerificationRecord[] @relation("VerifyingOrganisation")
 
   @@index([name])
   @@index([approvalStatus])
@@ -60,6 +125,8 @@ model AuditLog {
   action       String   @db.VarChar(100)
   resourceType String   @map("resource_type") @db.VarChar(64)
   resourceId   String?  @map("resource_id") @db.Uuid
+  reason       String?  @db.VarChar(500)
+  metadata     Json?
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   actor        Profile? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
@@ -68,4 +135,92 @@ model AuditLog {
   @@index([resourceType, resourceId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+model EmergencyHelpRequest {
+  id                  String              @id @default(uuid()) @db.Uuid
+  residentId          String              @map("resident_id") @db.Uuid
+  category            HelpRequestCategory
+  description         String              @db.Text
+  approximateLocation String              @map("approximate_location") @db.VarChar(200)
+  contactInfo         String?             @map("contact_info") @db.VarChar(160)
+  priority            HelpRequestPriority @default(MEDIUM)
+  verificationStatus  VerificationStatus  @default(SUBMITTED) @map("verification_status")
+  assistanceStatus    AssistanceStatus    @default(NOT_ASSIGNED) @map("assistance_status")
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  resident            Profile                @relation("ResidentHelpRequests", fields: [residentId], references: [id], onDelete: Restrict)
+  statusHistory       RequestStatusHistory[]
+  assignments         RequestAssignment[]
+  verificationRecords VerificationRecord[]
+
+  @@index([residentId])
+  @@index([verificationStatus])
+  @@index([assistanceStatus])
+  @@index([priority])
+  @@index([createdAt])
+  @@map("emergency_help_requests")
+}
+
+model RequestStatusHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  requestId      String             @map("request_id") @db.Uuid
+  track          StatusHistoryTrack
+  previousStatus String             @map("previous_status") @db.VarChar(40)
+  newStatus      String             @map("new_status") @db.VarChar(40)
+  changedById    String?            @map("changed_by_id") @db.Uuid
+  reason         String             @db.VarChar(500)
+  isInternal     Boolean            @default(false) @map("is_internal")
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request        EmergencyHelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  changedBy      Profile?             @relation("StatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@index([changedById])
+  @@map("request_status_history")
+}
+
+model RequestAssignment {
+  id               String           @id @default(uuid()) @db.Uuid
+  requestId        String           @map("request_id") @db.Uuid
+  organisationId   String?          @map("organisation_id") @db.Uuid
+  responderId      String?          @map("responder_id") @db.Uuid
+  assignmentStatus AssignmentStatus @default(PENDING) @map("assignment_status")
+  assignedById     String?          @map("assigned_by_id") @db.Uuid
+  notes            String?          @db.VarChar(500)
+  assignedAt       DateTime         @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  request          EmergencyHelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  organisation     Organisation?        @relation("AssignedOrganisation", fields: [organisationId], references: [id], onDelete: Restrict)
+  responder        Profile?             @relation("AssignedResponder", fields: [responderId], references: [id], onDelete: SetNull)
+  assignedBy       Profile?             @relation("AssignedByActor", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, organisationId])
+  @@unique([requestId, responderId])
+  @@index([requestId])
+  @@index([organisationId, assignmentStatus])
+  @@index([responderId, assignmentStatus])
+  @@map("request_assignments")
+}
+
+model VerificationRecord {
+  id             String              @id @default(uuid()) @db.Uuid
+  requestId      String              @map("request_id") @db.Uuid
+  organisationId String?             @map("organisation_id") @db.Uuid
+  verifierId     String?             @map("verifier_id") @db.Uuid
+  outcome        VerificationOutcome
+  notes          String              @db.Text
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  request        EmergencyHelpRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  organisation   Organisation?        @relation("VerifyingOrganisation", fields: [organisationId], references: [id], onDelete: SetNull)
+  verifier       Profile?             @relation("VerificationActor", fields: [verifierId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+  @@index([organisationId])
+  @@index([verifierId])
+  @@map("verification_records")
 }

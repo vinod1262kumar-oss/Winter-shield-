@@ -1,14 +1,18 @@
 export type LogLevel = 'info' | 'warn' | 'error';
 
 const SENSITIVE_KEY_PATTERN =
-  /(password|passwd|secret|token|authorization|cookie|database_url|connectionstring|api_key|apikey)/i;
+  /(password|passwd|secret|token|authorization|cookie|database_?url|direct_?url|connectionstring|api_?key|contact_?info|verification_?notes)/i;
 const POSTGRES_URI_PATTERN = /postgres(?:ql)?:\/\/[^\s'"]+/gi;
+const SENSITIVE_ASSIGNMENT_PATTERN =
+  /\b(DATABASE_URL|DIRECT_URL|SUPABASE_JWT_SECRET)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
 
 function sanitizeString(value: string): string {
-  return value.replace(POSTGRES_URI_PATTERN, '[REDACTED_POSTGRES_URI]');
+  return value
+    .replace(POSTGRES_URI_PATTERN, '[REDACTED_POSTGRES_URI]')
+    .replace(SENSITIVE_ASSIGNMENT_PATTERN, '$1=[REDACTED]');
 }
 
-function sanitizeValue(value: unknown, depth = 0): unknown {
+export function sanitizeForLog(value: unknown, depth = 0): unknown {
   if (depth > 4) {
     return '[TRUNCATED]';
   }
@@ -20,25 +24,30 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   }
   if (value instanceof Error) {
     return {
-      name: value.name,
+      name: sanitizeString(value.name),
       message: sanitizeString(value.message),
     };
   }
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, depth + 1));
+    return value.map((item) => sanitizeForLog(item, depth + 1));
   }
   if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      const safeKey = sanitizeString(key);
       if (SENSITIVE_KEY_PATTERN.test(key)) {
-        out[key] = '[REDACTED]';
+        out[safeKey] = '[REDACTED]';
       } else {
-        out[key] = sanitizeValue(val, depth + 1);
+        out[safeKey] = sanitizeForLog(val, depth + 1);
       }
     }
     return out;
   }
-  return String(value);
+  return sanitizeString(String(value));
+}
+
+function sanitizeValue(value: unknown, depth = 0): unknown {
+  return sanitizeForLog(value, depth);
 }
 
 function emit(level: LogLevel, message: string, meta?: Record<string, unknown>): void {

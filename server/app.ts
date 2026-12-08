@@ -2,17 +2,26 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { EnvConfig } from './config/env.ts';
+import type { TokenVerifier } from './middleware/authenticate.ts';
 import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandler.ts';
 import { requestLogger } from './middleware/requestLogger.ts';
 import { createV1Router } from './routes/v1/index.ts';
+import type { PreflightDiagnosticOptions } from './routes/v1/internal.ts';
 import type { DatabaseService } from './services/database.ts';
 
 export interface CreateAppOptions {
   env: EnvConfig;
   database: DatabaseService;
+  tokenVerifier?: TokenVerifier;
+  preflightDiagnostic?: PreflightDiagnosticOptions;
 }
 
-export function createApp({ env, database }: CreateAppOptions): Express {
+export function createApp({
+  env,
+  database,
+  tokenVerifier,
+  preflightDiagnostic,
+}: CreateAppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -58,7 +67,7 @@ export function createApp({ env, database }: CreateAppOptions): Express {
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use(requestLogger);
 
-  app.use('/api/v1', createV1Router(database));
+  app.use('/api/v1', createV1Router(database, { tokenVerifier, preflightDiagnostic }));
   app.use('/api', notFoundHandler);
 
   return app;
