@@ -6,18 +6,18 @@ on:
       - ops/admin-preflight-gha
 
 permissions:
-contents: read
+ contents: read
 
 concurrency:
-group: wintershield-admin-preflight
-cancel-in-progress: false
+ group: wintershield-admin-preflight
+ cancel-in-progress: false
 
 jobs:
-preflight:
-name: Read-only admin preflight
-runs-on: ubuntu-latest
-timeout-minutes: 5
-environment: wintershield-preflight
+ preflight:
+  name: Read-only admin preflight  
+  runs-on: ubuntu-latest
+ timeout-minutes: 5
+ environment: wintershield-preflight
 
 steps:
   - name: Checkout repository
