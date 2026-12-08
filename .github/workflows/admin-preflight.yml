@@ -2,7 +2,9 @@
 name: WinterShield Admin Preflight
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - ops/admin-preflight-gha
 
 permissions:
   contents: read
