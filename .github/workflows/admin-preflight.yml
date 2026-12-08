@@ -1,9 +1,9 @@
 name: WinterShield Admin Preflight
 
 on:
-push:
-branches:
-- ops/admin-preflight-gha
+  push:
+    branches:
+      - ops/admin-preflight-gha
 
 permissions:
 contents: read
