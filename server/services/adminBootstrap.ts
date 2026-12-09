@@ -274,17 +274,17 @@ export async function runPlatformAdminBootstrapFromEnv(
     );
   }
 
-  const pool = new pg.Pool({
-  connectionString: directUrl,
-  max: 2,
-  connectionTimeoutMillis: 5000,
-  idleTimeoutMillis: 10000,
-  statement_timeout: 10000,
-  query_timeout: 10000,
-  ssl: {
-    ca: process.env['SUPABASE_CA_CERT'],
-    rejectUnauthorized: true,
-  },
+    const pool = new pg.Pool({
+    connectionString: directUrl,
+    max: 2,
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 10000,
+    statement_timeout: 10000,
+    query_timeout: 10000,
+    ssl: {
+      ca: process.env['SUPABASE_CA_CERT'],
+      rejectUnauthorized: true,
+    },
   });
 
   const adapter = new PrismaPg(pool);
