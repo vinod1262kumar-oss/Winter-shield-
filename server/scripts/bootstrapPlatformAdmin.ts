@@ -19,25 +19,13 @@ async function main(): Promise<void> {
     });
 
     process.exit(0);
-  } catch (err) {
-    const safeError =
-      err instanceof Error
-        ? {
-            name: err.name,
-            code:
-              'code' in err && typeof err.code === 'string'
-                ? err.code
-                : 'BOOTSTRAP_FAILED',
-            message: err.message,
-          }
-        : {
-            name: 'UnknownError',
-            code: 'BOOTSTRAP_FAILED',
-            message: 'An unexpected error occurred.',
-          };
-
+  } catch {
     logger.error('Platform administrator bootstrap failed; stopping safely', {
-      error: safeError,
+      error: {
+        name: 'BootstrapError',
+        code: 'BOOTSTRAP_FAILED',
+        message: 'Bootstrap failed. Details withheld for security.',
+      },
     });
 
     process.exit(1);
