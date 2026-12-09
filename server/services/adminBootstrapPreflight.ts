@@ -151,12 +151,43 @@ export interface PreflightQueryExecutor {
   end(): Promise<void>;
 }
 
+
 function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
   const client = new pg.Client({
     connectionString: directUrl,
     connectionTimeoutMillis: 5000,
     query_timeout: 5000,
+    ssl: {
+      ca: process.env['SUPABASE_CA_CERT'],
+      rejectUnauthorized: true,
+    },
   });
+
+  let connected = false;
+
+  return {
+    async query<T = Record<string, unknown>>(
+      sql: string,
+      params?: unknown[],
+    ): Promise<{ rows: T[] }> {
+      if (!connected) {
+        await client.connect();
+        connected = true;
+      }
+
+      const result = await client.query(sql, params);
+      return { rows: result.rows as T[] };
+    },
+
+    async end(): Promise<void> {
+      if (connected) {
+        connected = false;
+        await client.end().catch(() => undefined);
+      }
+    },
+  };
+}
+
 
   let connected = false;
 
