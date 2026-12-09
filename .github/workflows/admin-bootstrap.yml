@@ -1,1 +1,85 @@
 
+name: WinterShield Admin Bootstrap
+
+on:
+  workflow_dispatch:
+    inputs:
+      display_name:
+        description: "Display name for the initial platform administrator"
+        required: true
+        type: string
+      confirmation:
+        description: "Type BOOTSTRAP_INITIAL_PLATFORM_ADMIN to authorize the database operation"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wintershield-admin-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    name: Verified platform admin bootstrap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: wintershield-preflight
+
+    steps:
+      - name: Require explicit confirmation
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$CONFIRMATION" != "BOOTSTRAP_INITIAL_PLATFORM_ADMIN" ]; then
+            echo "Confirmation did not match. Stopping safely."
+            exit 1
+          fi
+
+      - name: Checkout tested implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ops/admin-preflight-gha
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run tests
+        run: bun run test
+
+      - name: Type-check
+        run: bun run lint
+
+      - name: Build application
+        run: bun run build
+
+      - name: Recheck database eligibility
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          WINTERSHIELD_ADMIN_PREFLIGHT_UID: ${{ secrets.WINTERSHIELD_ADMIN_PREFLIGHT_UID }}
+        run: |
+          if [ -z "$DIRECT_URL" ] || [ -z "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" ]; then
+            echo "Required environment secrets are missing."
+            exit 1
+          fi
+
+          bun run admin:bootstrap:preflight -- --uid "$WINTERSHIELD_ADMIN_PREFLIGHT_UID"
+
+      - name: Bootstrap initial platform administrator
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+          WINTERSHIELD_ADMIN_PREFLIGHT_UID: ${{ secrets.WINTERSHIELD_ADMIN_PREFLIGHT_UID }}
+          DISPLAY_NAME: ${{ inputs.display_name }}
+        run: |
+          if [ -z "$DIRECT_URL" ] || [ -z "$SUPABASE_CA_CERT" ] || [ -z "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" ] || [ -z "$DISPLAY_NAME" ]; then
+            echo "Required inputs or environment secrets are missing."
+            exit 1
+          fi
+
+          bun run admin:bootstrap -- --uid "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" --display-name "$DISPLAY_NAME"
+
