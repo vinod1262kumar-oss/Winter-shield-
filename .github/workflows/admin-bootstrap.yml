@@ -60,6 +60,7 @@ jobs:
       - name: Recheck database eligibility
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
           WINTERSHIELD_ADMIN_PREFLIGHT_UID: ${{ secrets.WINTERSHIELD_ADMIN_PREFLIGHT_UID }}
         run: |
           if [ -z "$DIRECT_URL" ] || [ -z "$SUPABASE_CA_CERT" ] || [ -z "$WINTERSHIELD_ADMIN_PREFLIGHT_UID" ]; then
