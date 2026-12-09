@@ -1,3 +1,4 @@
+
 name: WinterShield Admin Preflight
 
 on:
@@ -32,14 +33,23 @@ jobs:
       - name: Verify database connection identity
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
         run: |
+          if [ -z "$DIRECT_URL" ] || [ -z "$SUPABASE_CA_CERT" ]; then
+            echo "Required GitHub environment secrets are missing."
+            exit 1
+          fi
+
           node --input-type=module <<'NODE'
           import pg from 'pg';
 
           const client = new pg.Client({
             connectionString: process.env.DIRECT_URL,
             connectionTimeoutMillis: 10000,
-            ssl: { rejectUnauthorized: true }
+            ssl: {
+              ca: process.env.SUPABASE_CA_CERT,
+              rejectUnauthorized: true
+            }
           });
 
           try {
