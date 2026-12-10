@@ -89,3 +89,4 @@ npm run prisma:migrate:deploy # Apply pending Prisma migrations to PostgreSQL
 - [Database & Migrations](docs/database.md)
 - [Security Baseline](docs/security.md)
 - [Android Integration Guide](docs/android-integration.md)
+test: verify non-admin organisation approval is forbidden
