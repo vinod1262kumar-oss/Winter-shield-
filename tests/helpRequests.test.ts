@@ -903,7 +903,19 @@ test('Responder cannot self-assign privileges or access unrelated incidents', as
       },
     );
     assert.equal(selfElevate.status, 403);
-
+         // Responder cannot approve an organisation
+    const unauthorizedApproval = await apiJson(
+      `${baseUrl}/api/v1/admin/organisations/${actors.unapprovedOrg.id}/approval`,
+      {
+        method: 'PATCH',
+        token: 'tok-responder',
+        body: {
+          approvalStatus: 'APPROVED',
+          reason: 'Non-admin approval attempt',
+        },
+      },
+    );
+    assert.equal(unauthorizedApproval.status, 403);
     // Unrelated responder cannot view incident
     const unrelatedRead = await apiJson(`${baseUrl}/api/v1/help-requests/${requestId}`, {
       token: 'tok-responder-unrelated',
