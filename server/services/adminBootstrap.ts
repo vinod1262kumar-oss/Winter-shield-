@@ -144,8 +144,13 @@ export async function bootstrapInitialPlatformAdmin(
     return await client.$transaction(
       async (tx) => {
         // Acquire a transaction-scoped PostgreSQL advisory lock.
-        export interface BootstrapTransactionClient {
-  $queryRaw<T = unknown>(
+await tx.$queryRaw<Array<{ locked: number }>>`
+  WITH lock_acquired AS MATERIALIZED (
+    SELECT pg_advisory_xact_lock(${BOOTSTRAP_ADVISORY_LOCK_KEY})
+  )
+  SELECT 1 AS locked
+  FROM lock_acquired
+`;
 
         const authTableRows = await tx.$queryRaw<
           Array<{ exists: boolean }>
