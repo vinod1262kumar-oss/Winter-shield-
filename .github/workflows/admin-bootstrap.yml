@@ -40,7 +40,7 @@ jobs:
       - name: Checkout tested implementation
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-                    ref: 3d199b710b928f1f58b0674b69cd69747cb33126
+          ref: f48f6bca038428c365f06d41ab698c59ac67f559
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
