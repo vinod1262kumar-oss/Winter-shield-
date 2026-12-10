@@ -32,8 +32,9 @@ jobs:
 
       - name: Verify database connection identity
         env:
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
           SUPABASE_CA_CERT: ${{ secrets.SUPABASE_CA_CERT }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          
         run: |
           if [ -z "$DIRECT_URL" ] || [ -z "$SUPABASE_CA_CERT" ]; then
             echo "Required GitHub environment secrets are missing."
