@@ -189,7 +189,7 @@ function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
 }
 
 
-  let connected = false;
+
 
   return {
     async query<T = Record<string, unknown>>(
