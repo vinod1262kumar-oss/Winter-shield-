@@ -903,7 +903,7 @@ test('Responder cannot self-assign privileges or access unrelated incidents', as
       },
     );
     assert.equal(selfElevate.status, 403);
-         // Responder cannot approve an organisation
+    // Responder cannot approve an organisation
     const unauthorizedApproval = await apiJson(
       `${baseUrl}/api/v1/admin/organisations/${actors.unapprovedOrg.id}/approval`,
       {
