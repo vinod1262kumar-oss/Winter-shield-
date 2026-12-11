@@ -151,11 +151,16 @@ export interface PreflightQueryExecutor {
   end(): Promise<void>;
 }
 
+
 function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
   const client = new pg.Client({
     connectionString: directUrl,
     connectionTimeoutMillis: 5000,
     query_timeout: 5000,
+    ssl: {
+      ca: process.env['SUPABASE_CA_CERT'],
+      rejectUnauthorized: true,
+    },
   });
 
   let connected = false;
@@ -169,9 +174,11 @@ function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
         await client.connect();
         connected = true;
       }
+
       const result = await client.query(sql, params);
       return { rows: result.rows as T[] };
     },
+
     async end(): Promise<void> {
       if (connected) {
         connected = false;
@@ -180,6 +187,7 @@ function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
     },
   };
 }
+
 
 export async function runAdminBootstrapPreflight(
   executor: PreflightQueryExecutor,

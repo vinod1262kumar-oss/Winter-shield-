@@ -1,0 +1,51 @@
+
+name: WinterShield Bootstrap Code Verification
+
+on:
+  push:
+    branches:
+      - ops/admin-preflight-gha
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wintershield-bootstrap-code-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify bootstrap code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+
+      - name: Install dependencies without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Generate Prisma client
+        env:
+          DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: bunx prisma generate
+
+      - name: Validate Prisma schema
+        env:
+          DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: bunx prisma validate
+
+      - name: Run TypeScript checks
+        run: bun run lint
+
+      - name: Run all tests
+        run: bun run test
+
+      - name: Run production build
+        env:
+          DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+        run: bun run build
