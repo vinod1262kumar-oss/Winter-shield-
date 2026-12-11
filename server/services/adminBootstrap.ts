@@ -1,3 +1,4 @@
+
 import crypto from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
@@ -26,7 +27,9 @@ export {
   type BootstrapPlatformAdminInput,
 };
 
-export const BOOTSTRAP_AUDIT_ACTION = 'INITIAL_PLATFORM_ADMIN_BOOTSTRAPPED' as const;
+export const BOOTSTRAP_AUDIT_ACTION =
+  'INITIAL_PLATFORM_ADMIN_BOOTSTRAPPED' as const;
+
 const BOOTSTRAP_ADVISORY_LOCK_KEY = 728194031;
 
 export interface BootstrapProfileRecord {
@@ -41,8 +44,11 @@ export interface BootstrapProfileRecord {
 }
 
 export interface BootstrapTransactionClient {
-  $executeRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
-  $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  $queryRaw<T = unknown>(
+    query: TemplateStringsArray,
+    ...values: unknown[]
+  ): Promise<T>;
+
   profile: {
     findFirst(args: {
       where: {
@@ -51,12 +57,14 @@ export interface BootstrapTransactionClient {
         id?: string;
       };
     }): Promise<BootstrapProfileRecord | null>;
+
     count(args: {
       where: {
         role?: ProfileRole;
         accountStatus?: AccountStatus;
       };
     }): Promise<number>;
+
     create(args: {
       data: {
         id: string;
@@ -68,6 +76,7 @@ export interface BootstrapTransactionClient {
       };
     }): Promise<BootstrapProfileRecord>;
   };
+
   auditLog: {
     create(args: {
       data: {
@@ -113,8 +122,16 @@ function isConcurrencyOrSerializationError(err: unknown): boolean {
   if (!err || typeof err !== 'object') {
     return false;
   }
+
   const code = (err as { code?: unknown }).code;
-  return code === '40001' || code === '40P01' || code === 'P2034' || code === 'P2002' || code === '23505';
+
+  return (
+    code === '40001' ||
+    code === '40P01' ||
+    code === 'P2034' ||
+    code === 'P2002' ||
+    code === '23505'
+  );
 }
 
 export async function bootstrapInitialPlatformAdmin(
@@ -126,11 +143,22 @@ export async function bootstrapInitialPlatformAdmin(
   try {
     return await client.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BOOTSTRAP_ADVISORY_LOCK_KEY})`;
+        // Acquire a transaction-scoped PostgreSQL advisory lock.
+          await tx.
+  $queryRaw<Array<{ locked: number }>>`
+  WITH lock_acquired AS MATERIALIZED (
+    SELECT pg_advisory_xact_lock(${BOOTSTRAP_ADVISORY_LOCK_KEY})
+  )
+  SELECT 1 AS locked
+  FROM lock_acquired
+`;
 
-        const authTableRows = await tx.$queryRaw<Array<{ exists: boolean }>>`
+        const authTableRows = await tx.$queryRaw<
+          Array<{ exists: boolean }>
+        >`
           SELECT to_regclass('auth.users') IS NOT NULL AS exists
         `;
+
         if (!authTableRows[0]?.exists) {
           throw new AdminBootstrapError(
             'AUTH_USERS_TABLE_MISSING',
@@ -138,13 +166,17 @@ export async function bootstrapInitialPlatformAdmin(
           );
         }
 
-        const authUserRows = await tx.$queryRaw<Array<{ id: string; deleted_at: Date | null }>>`
+        const authUserRows = await tx.$queryRaw<
+          Array<{ id: string; deleted_at: Date | null }>
+        >`
           SELECT id::text AS id, deleted_at
           FROM auth.users
           WHERE id = ${input.authSubject}::uuid
           LIMIT 1
         `;
+
         const authUser = authUserRows[0];
+
         if (!authUser || authUser.deleted_at !== null) {
           throw new AdminBootstrapError(
             'AUTH_USER_NOT_FOUND',
@@ -202,6 +234,7 @@ export async function bootstrapInitialPlatformAdmin(
         }
 
         const profileId = crypto.randomUUID();
+
         const createdProfile = await tx.profile.create({
           data: {
             id: profileId,
@@ -219,7 +252,8 @@ export async function bootstrapInitialPlatformAdmin(
             action: BOOTSTRAP_AUDIT_ACTION,
             resourceType: 'profile',
             resourceId: createdProfile.id,
-            reason: 'Initial active PLATFORM_ADMIN profile bootstrapped via controlled CLI.',
+            reason:
+              'Initial active PLATFORM_ADMIN profile bootstrapped via controlled CLI.',
             metadata: {
               authSubject: input.authSubject,
               role: 'PLATFORM_ADMIN',
@@ -250,12 +284,14 @@ export async function bootstrapInitialPlatformAdmin(
     if (err instanceof AdminBootstrapError) {
       throw err;
     }
+
     if (isConcurrencyOrSerializationError(err)) {
       throw new AdminBootstrapError(
         'TRANSACTION_CONFLICT',
         'Platform administrator bootstrap aborted due to a concurrent transaction or uniqueness conflict.',
       );
     }
+
     throw err;
   }
 }
@@ -265,12 +301,15 @@ export async function runPlatformAdminBootstrapFromEnv(
   rawDirectUrl: string | undefined = process.env['DIRECT_URL'],
 ): Promise<BootstrapPlatformAdminResult> {
   let directUrl: string;
+
   try {
     directUrl = validateMigrationDirectUrl(rawDirectUrl);
   } catch (err) {
     throw new AdminBootstrapError(
       'DIRECT_URL_INVALID',
-      err instanceof Error ? err.message : 'DIRECT_URL validation failed.',
+      err instanceof Error
+        ? err.message
+        : 'DIRECT_URL validation failed.',
     );
   }
 
@@ -281,9 +320,14 @@ export async function runPlatformAdminBootstrapFromEnv(
     idleTimeoutMillis: 10000,
     statement_timeout: 10000,
     query_timeout: 10000,
+    ssl: {
+      ca: process.env['SUPABASE_CA_CERT'],
+      rejectUnauthorized: true,
+    },
   });
 
   const adapter = new PrismaPg(pool);
+
   const prisma = new PrismaClient({
     adapter,
     log: ['error'],
@@ -299,3 +343,4 @@ export async function runPlatformAdminBootstrapFromEnv(
     await pool.end().catch(() => undefined);
   }
 }
+

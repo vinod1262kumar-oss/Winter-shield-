@@ -1,3 +1,4 @@
+
 import 'dotenv/config';
 import {
   parseBootstrapCliArgs,
@@ -9,18 +10,24 @@ async function main(): Promise<void> {
   try {
     const input = parseBootstrapCliArgs(process.argv.slice(2));
     const result = await runPlatformAdminBootstrapFromEnv(input);
+
     logger.info('Platform administrator bootstrap completed', {
       outcome: result.outcome,
-      profileId: result.profile.id,
       role: result.profile.role,
       accountStatus: result.profile.accountStatus,
-      organisationId: result.profile.organisationId,
       auditLogCreated: result.auditLogCreated,
-      ...(result.auditLogId ? { auditLogId: result.auditLogId } : {}),
     });
+
     process.exit(0);
-  } catch (err) {
-    logger.error('Platform administrator bootstrap failed; stopping safely', { error: err });
+  } catch {
+    logger.error('Platform administrator bootstrap failed; stopping safely', {
+      error: {
+        name: 'BootstrapError',
+        code: 'BOOTSTRAP_FAILED',
+        message: 'Bootstrap failed. Details withheld for security.',
+      },
+    });
+
     process.exit(1);
   }
 }
