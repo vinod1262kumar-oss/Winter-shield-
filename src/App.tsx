@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { EMERGENCY_NON_DISPATCH_NOTICE, type HelpRequestView } from '../shared/schemas.ts';
@@ -191,7 +192,7 @@ export default function App() {
     setAuthBusy(true);
     try {
       const redirectTo =
-        typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '';
+        typeof window !== 'undefined' ? window.location.origin : '';
       const { errorMessage } = await defaultSupabaseAuthAdapter.signInWithGoogle(redirectTo);
       if (errorMessage) {
         setAuthState((prev) => ({ ...prev, errorMessage }));
