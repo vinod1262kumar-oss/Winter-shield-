@@ -1,23 +1,32 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
-  Bell,
+  ArrowLeft,
+  Bluetooth,
   CheckCircle2,
-  ClipboardList,
+  ChevronRight,
   Clock,
+  Info,
   LocateFixed,
   Lock,
-  PlusCircle,
+  LogIn,
+  MapPin,
+  MessageCircle,
+  Paperclip,
   RefreshCw,
-  UserCheck,
+  Send,
+  ShieldAlert,
+  Signal,
+  SquarePen,
   XCircle,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import {
   AssistanceStatusSchema,
   CreateHelpRequestSchema,
   EMERGENCY_NON_DISPATCH_NOTICE,
   HelpRequestCategorySchema,
-  HelpRequestPrioritySchema,
   VerificationStatusSchema,
   type AssistanceStatus,
   type HelpRequestCategory,
@@ -34,6 +43,7 @@ import {
   getHelpRequestHistory,
 } from '../../services/helpRequestsApi.ts';
 import type { AuthSessionState } from '../../services/supabaseAuth.ts';
+import { WinterSceneTextarea } from '../WinterSceneTextarea.tsx';
 import {
   ASSISTANCE_LABELS,
   CATEGORY_LABELS,
@@ -43,8 +53,8 @@ import {
   getSemanticToneClass,
 } from '../../utils/formatters.ts';
 import { MissingContractNotice } from '../MissingContractNotice.tsx';
-
-type ResidentSection = 'dashboard' | 'new-request' | 'my-requests' | 'profile' | 'settings';
+import { ShieldMark } from '../ShieldMark.tsx';
+import type { ResidentSubview } from '../TopNav.tsx';
 
 interface ResidentWorkspaceProps {
   authState: AuthSessionState;
@@ -52,9 +62,43 @@ interface ResidentWorkspaceProps {
   rememberedProfile?: RememberedPersonProfile;
   requests: HelpRequestView[];
   loadingRequests: boolean;
+  activeSubview?: ResidentSubview;
+  onChangeSubview?: (subview: ResidentSubview) => void;
+  onBackHome?: () => void;
+  onSignIn?: () => void;
   onRefreshRequests: () => Promise<void>;
   onSessionExpired: () => void;
 }
+
+const REFERENCE_PRIORITY_OPTIONS: ReadonlyArray<{
+  id: 'HIGH' | 'MEDIUM' | 'LOW';
+  label: string;
+  tileClass: string;
+  iconColor: string;
+  textColor: string;
+}> = [
+  {
+    id: 'HIGH',
+    label: 'High',
+    tileClass: 'ws-priority-high',
+    iconColor: 'text-[#C92A2A]',
+    textColor: 'text-[#991B1B]',
+  },
+  {
+    id: 'MEDIUM',
+    label: 'Medium',
+    tileClass: 'ws-priority-medium',
+    iconColor: 'text-[#B45309]',
+    textColor: 'text-[#92400E]',
+  },
+  {
+    id: 'LOW',
+    label: 'Low',
+    tileClass: 'ws-priority-low',
+    iconColor: 'text-[#15803D]',
+    textColor: 'text-[#0F5132]',
+  },
+];
 
 export function ResidentWorkspace({
   authState,
@@ -62,10 +106,20 @@ export function ResidentWorkspace({
   rememberedProfile,
   requests,
   loadingRequests,
+  activeSubview,
+  onChangeSubview,
+  onBackHome,
+  onSignIn,
   onRefreshRequests,
   onSessionExpired,
 }: ResidentWorkspaceProps) {
-  const [section, setSection] = useState<ResidentSection>('dashboard');
+  const [internalSubview, setInternalSubview] = useState<ResidentSubview>('new-request');
+  const currentSubview = activeSubview ?? internalSubview;
+  const setSubview = (next: ResidentSubview) => {
+    setInternalSubview(next);
+    onChangeSubview?.(next);
+  };
+
   const [verificationFilter, setVerificationFilter] = useState<VerificationStatus | 'ALL'>('ALL');
   const [assistanceFilter, setAssistanceFilter] = useState<AssistanceStatus | 'ALL'>('ALL');
 
@@ -123,11 +177,13 @@ export function ResidentWorkspace({
   const handleUseApproximateLocation = () => {
     setGeoStatus(null);
     if (!locationConsent) {
-      setGeoStatus('Please check the location-sharing consent box before accessing device location.');
+      setGeoStatus('Check the location-sharing consent box below before reading device coordinates.');
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGeoStatus('Browser geolocation is unavailable here. Please enter your neighborhood or street area manually.');
+      setGeoStatus(
+        'Browser geolocation is unavailable here. Please type your neighborhood or street area.',
+      );
       return;
     }
     setGeoStatus('Requesting approximate coordinates…');
@@ -139,7 +195,9 @@ export function ResidentWorkspace({
         setGeoStatus('Approximate area (~1 km grid) inserted. You may refine or edit this text.');
       },
       () => {
-        setGeoStatus('Location permission was declined or unavailable. Enter your neighborhood or cross-street manually.');
+        setGeoStatus(
+          'Location permission was declined or unavailable. Type your neighborhood or cross-street instead.',
+        );
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
     );
@@ -195,7 +253,7 @@ export function ResidentWorkspace({
       );
       setSelectedRequest(result.data);
       await onRefreshRequests();
-      setSection('my-requests');
+      setSubview('my-requests');
     } finally {
       setSubmitting(false);
     }
@@ -235,163 +293,251 @@ export function ResidentWorkspace({
   };
 
   const isLocked = authState.status !== 'signed_in' || !accessState.canAccessOperationalDashboards;
-
-  if (isLocked) {
-    return (
-      <section className="ws-surface rounded-2xl p-6 sm:p-8">
-        <div className="flex items-start gap-3">
-          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
-          <div className="space-y-2">
-            <h1 className="text-xl font-semibold text-[#17241B]">
-              Resident Workspace Requires Active Verification
-            </h1>
-            <p className="text-sm leading-relaxed text-[#4C5B50]">
-              {authState.status !== 'signed_in'
-                ? 'Sign in with Google above to submit help requests and view your request history.'
-                : accessState.message}
-            </p>
-            <div className="mt-4 border-t border-[#17241B]/10 pt-4 text-xs text-[#4C5B50]">
-              {EMERGENCY_NON_DISPATCH_NOTICE}
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
+  const headerTitle =
+    currentSubview === 'new-request'
+      ? 'Submit Emergency Support Request'
+      : currentSubview === 'messages'
+        ? 'Messages'
+        : 'My Requests';
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-[#17241B]">Resident Support Workspace</h1>
-          <p className="mt-1 text-sm text-[#4C5B50]">
-            Submit winter support requests and track verified coordination progress.
-          </p>
+    <div className="mx-auto max-w-2xl lg:max-w-4xl space-y-5">
+      {/* Sub-screen alpine header matching center & right reference phones */}
+      <div className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-3 min-w-0">
+          {onBackHome ? (
+            <button
+              type="button"
+              onClick={onBackHome}
+              aria-label="Back to Home"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/15 text-white backdrop-blur-md transition-colors hover:bg-white/25 cursor-pointer"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+          ) : null}
+          <h1 className="text-lg sm:text-2xl font-semibold tracking-tight text-white drop-shadow-xs leading-snug">
+            {headerTitle}
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF1EC] p-1">
-          {(
-            [
-              { id: 'dashboard', label: 'Overview' },
-              { id: 'new-request', label: 'Request Help' },
-              { id: 'my-requests', label: 'My Requests' },
-              { id: 'profile', label: 'Profile' },
-              { id: 'settings', label: 'Settings' },
-            ] as const
-          ).map((item) => (
+        <div className="flex items-center gap-2 shrink-0">
+          {currentSubview === 'messages' ? (
             <button
-              key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
-              className={`min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
-                section === item.id
-                  ? 'bg-white text-[#17241B] shadow-xs'
-                  : 'text-[#4C5B50] hover:text-[#17241B]'
-              }`}
+              disabled
+              title="Messaging endpoint is not enabled in this web client"
+              aria-label="New message unavailable"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/55 cursor-not-allowed"
             >
-              {item.label}
+              <SquarePen className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
-          ))}
+          ) : (
+            <ShieldMark variant="white" className="h-8 w-8 shrink-0 drop-shadow-xs" />
+          )}
         </div>
       </div>
 
-      <div className="ws-surface-subtle rounded-xl p-4 text-sm text-[#2F3F34]">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#92400E]" aria-hidden="true" />
-          <p className="leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
-        </div>
+      {/* Desktop / Tablet frosted view switcher */}
+      <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/55 bg-white/45 p-1 backdrop-blur-md w-fit">
+        {(
+          [
+            { id: 'new-request', label: 'Request Help' },
+            { id: 'my-requests', label: 'My Requests' },
+            { id: 'messages', label: 'Messages' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSubview(item.id)}
+            className={`min-h-[38px] rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              currentSubview === item.id
+                ? 'bg-[#0D5E4A] text-white shadow-xs'
+                : 'text-[#132A23] hover:bg-white/60'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {submitSuccessNotice ? (
-        <div role="status" className="ws-surface rounded-xl p-4 text-sm text-[#1B5E3A]">
+        <div role="status" className="ws-glass-card rounded-[20px] p-4 text-sm text-[#0F5132]">
           <div className="flex items-start gap-2.5">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p>{submitSuccessNotice}</p>
+            <p className="font-medium">{submitSuccessNotice}</p>
           </div>
         </div>
       ) : null}
 
-      {section === 'dashboard' ? (
-        <div className="space-y-6">
-          <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="ws-surface rounded-2xl p-5">
-              <p className="text-xs font-medium text-[#4C5B50]">Total Requests</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#17241B]">
-                {counts.total}
+      {/* MESSAGES SCREEN (Right Reference Phone — 100% Honest Unconnected/Web State) */}
+      {currentSubview === 'messages' ? (
+        <div className="space-y-4">
+          <section className="ws-glass-card rounded-[22px] p-4 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/12 text-[#2563EB]">
+                <Bluetooth className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-semibold text-[#132A23]">
+                  Offline Bluetooth
+                </p>
+                <p className="mt-0.5 flex items-center gap-2 text-xs text-[#435C56]">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-2 w-2 shrink-0 rounded-full bg-[#D97706]"
+                  />
+                  <span>Not Available on Web · Native mobile runtime required</span>
+                </p>
+              </div>
+            </div>
+            <Signal className="h-5 w-5 shrink-0 text-[#435C56]/45" aria-hidden="true" />
+          </section>
+
+          <section className="ws-glass-card rounded-[24px] p-6 sm:p-8 text-center space-y-4">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#D9ECF8] text-[#0D5E4A]">
+              <MessageCircle className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <div className="mx-auto max-w-md space-y-2">
+              <h2 className="text-lg font-semibold text-[#132A23]">
+                Direct Messaging Not Yet Active
+              </h2>
+              <p className="text-sm leading-relaxed text-[#435C56]">
+                Real-time chat and authenticated offline Bluetooth peer messaging are not enabled on
+                this web interface. Check your live request updates and responder assignments in My
+                Requests.
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-5">
-              <p className="text-xs font-medium text-[#4C5B50]">Open / Active</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#92400E]">
-                {counts.active}
-              </p>
-            </div>
-            <div className="ws-surface rounded-2xl p-5">
-              <p className="text-xs font-medium text-[#4C5B50]">In Progress</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#24402E]">
-                {counts.inProgress}
-              </p>
-            </div>
-            <div className="ws-surface rounded-2xl p-5">
-              <p className="text-xs font-medium text-[#4C5B50]">Resolved</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#1B5E3A]">
-                {counts.resolved}
-              </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setSubview('my-requests')}
+                className="ws-glass-btn inline-flex min-h-[42px] items-center gap-1.5 rounded-full px-5 py-2 text-sm font-semibold text-[#0D5E4A] cursor-pointer"
+              >
+                <span>Open My Requests</span>
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
           </section>
 
-          <section className="ws-surface rounded-2xl p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-[#17241B]">Quick Actions</h2>
-                <p className="mt-1 text-sm text-[#4C5B50]">
-                  Submit new requests or check status updates from verified coordinators.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSection('new-request')}
-                  disabled={!accessState.canSubmitHelpRequest}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#24402E] px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 cursor-pointer hover:bg-[#1B3123] disabled:opacity-55"
-                >
-                  <PlusCircle className="h-4 w-4" aria-hidden="true" />
-                  <span>Request Help</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSection('my-requests')}
-                  className="ws-glass-btn inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-[#17241B] whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ClipboardList className="h-4 w-4 text-[#24402E]" aria-hidden="true" />
-                  <span>View My Requests</span>
-                </button>
-              </div>
-            </div>
-          </section>
+          {/* Reference bottom input bar (honestly disabled until messaging contract exists) */}
+          <div className="ws-input-glass flex items-center gap-2.5 rounded-full px-4 py-2 opacity-75">
+            <Paperclip className="h-4 w-4 shrink-0 text-[#435C56]" aria-hidden="true" />
+            <input
+              type="text"
+              disabled
+              value=""
+              readOnly
+              aria-label="Messaging unavailable"
+              placeholder="Messaging unavailable in web client…"
+              className="w-full bg-transparent text-sm text-[#435C56] placeholder:text-[#435C56]/80 focus:outline-none cursor-not-allowed"
+            />
+            <button
+              type="button"
+              disabled
+              aria-label="Send message unavailable"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0D5E4A]/45 text-white cursor-not-allowed"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {section === 'new-request' ? (
-        <section className="ws-surface rounded-2xl p-6">
-          <h2 className="text-lg font-semibold text-[#17241B]">Submit Emergency Help Request</h2>
-          <p className="mt-1 text-sm text-[#4C5B50]">
-            Provide incident details and location consent for verified winter coordination.
-          </p>
-
-          {!accessState.canSubmitHelpRequest ? (
-            <div className="mt-4 ws-surface-subtle rounded-xl p-4 text-sm text-[#92400E]">
-              Your account holds staff coordination privileges; resident request submission is restricted to resident accounts.
+      {/* LOCKED AUTH GATE FOR REQUEST SUBMISSION / REQUEST LIST */}
+      {currentSubview !== 'messages' && isLocked ? (
+        <section className="ws-glass-card rounded-[24px] p-6 sm:p-7 space-y-5">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#D9ECF8] text-[#0D5E4A]">
+              <Lock className="h-5 w-5" aria-hidden="true" />
             </div>
-          ) : (
-            <form onSubmit={(e) => void handleSubmitRequest(e)} className="mt-6 space-y-5">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-[#17241B]">Support Category</span>
+            <div className="space-y-2">
+              <h2 className="text-lg font-semibold text-[#132A23]">
+                {authState.status !== 'signed_in'
+                  ? 'Sign in with Google to Request or View Help'
+                  : 'Resident Verification Required'}
+              </h2>
+              <p className="text-sm leading-relaxed text-[#435C56]">
+                {authState.status !== 'signed_in'
+                  ? 'WinterShield protects emergency coordination by authenticating every resident request through Google Sign-In.'
+                  : accessState.message}
+              </p>
+            </div>
+          </div>
+
+          {authState.status !== 'signed_in' && onSignIn ? (
+            <button
+              type="button"
+              onClick={onSignIn}
+              disabled={authState.status === 'unconfigured'}
+              className="ws-cta-emerald inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-55"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+              <span>Sign in with Google</span>
+            </button>
+          ) : null}
+
+          <div className="ws-glass-info rounded-2xl p-3.5 text-xs leading-relaxed text-[#36554E]">
+            {EMERGENCY_NON_DISPATCH_NOTICE}
+          </div>
+        </section>
+      ) : null}
+
+      {/* NEW REQUEST SCREEN (Center Reference Phone — Immediate interactivity, zero entrance delay) */}
+      {currentSubview === 'new-request' && !isLocked ? (
+        !accessState.canSubmitHelpRequest ? (
+          <section className="ws-glass-card rounded-[24px] p-6 text-sm text-[#92400E]">
+            Your account holds staff coordination privileges; resident request submission is
+            restricted to active resident accounts.
+          </section>
+        ) : (
+          <form onSubmit={(e) => void handleSubmitRequest(e)} className="space-y-5">
+            {/* Tell us what help you need + category */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <label
+                  htmlFor="ws-request-description"
+                  className="text-base font-semibold text-[#132A23] sm:text-white sm:drop-shadow-xs"
+                >
+                  Tell us what help you need
+                </label>
+                <span className="text-xs font-medium text-[#435C56] sm:text-white/80">
+                  {description.trim().length}/2000
+                </span>
+              </div>
+
+              <div className="ws-input-glass rounded-[22px] p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle
+                    className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]"
+                    aria-hidden="true"
+                  />
+                  <WinterSceneTextarea
+                    id="ws-request-description"
+                    initialScene="hockey"
+                    rows={4}
+                    required
+                    minLength={10}
+                    maxLength={2000}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Describe your emergency... (minimum 10 characters)"
+                    className="w-full resize-none bg-transparent text-sm sm:text-base text-[#132A23] placeholder:text-[#556E68] focus:outline-none"
+                  />
+                </div>
+
+                <div className="border-t border-[#132A23]/10 pt-3 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                  <label
+                    htmlFor="ws-request-category"
+                    className="text-xs font-semibold text-[#435C56]"
+                  >
+                    Support Category
+                  </label>
                   <select
+                    id="ws-request-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as HelpRequestCategory)}
-                    className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
+                    className="min-h-[38px] rounded-xl border border-[#132A23]/12 bg-white/85 px-3 py-1.5 text-sm font-medium text-[#132A23] focus:border-[#0D5E4A] focus:outline-none"
                   >
                     {HelpRequestCategorySchema.options.map((opt) => (
                       <option key={opt} value={opt}>
@@ -399,381 +545,422 @@ export function ResidentWorkspace({
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
+              </div>
+            </div>
 
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-[#17241B]">Urgency Priority</span>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value as HelpRequestPriority)}
-                    className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
-                  >
-                    {HelpRequestPrioritySchema.options.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {PRIORITY_LABELS[opt]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            {/* Select Priority Level (Reference 3 tinted cards + preserved CRITICAL option) */}
+            <fieldset className="space-y-2.5">
+              <legend className="px-1 text-base font-semibold text-[#132A23]">
+                Select Priority Level
+              </legend>
+
+              <div className="grid grid-cols-3 gap-3">
+                {REFERENCE_PRIORITY_OPTIONS.map((item) => {
+                  const selected = priority === item.id;
+                  return (
+                    <motion.button
+                      key={item.id}
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setPriority(item.id)}
+                      aria-pressed={selected}
+                      className={`${item.tileClass} flex flex-col items-center justify-center gap-2 rounded-[20px] px-3 py-4 cursor-pointer transition-all ${
+                        selected
+                          ? 'ring-2 ring-[#0D5E4A] shadow-md scale-[1.01]'
+                          : 'opacity-88 hover:opacity-100'
+                      }`}
+                    >
+                      <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/65 ${item.iconColor}`}>
+                        {item.id === 'LOW' ? (
+                          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                        ) : (
+                          <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className={`text-sm font-semibold ${item.textColor}`}>
+                        {item.label}
+                      </span>
+                    </motion.button>
+                  );
+                })}
               </div>
 
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-[#17241B]">
-                  Situation Description (10–2000 characters)
+              {/* Preserved 4th Enum Option: CRITICAL */}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.985 }}
+                onClick={() => setPriority('CRITICAL')}
+                aria-pressed={priority === 'CRITICAL'}
+                className={`ws-priority-critical flex w-full items-center justify-between gap-3 rounded-[18px] px-4 py-3 cursor-pointer transition-all ${
+                  priority === 'CRITICAL'
+                    ? 'ring-2 ring-[#991B1B] shadow-md'
+                    : 'opacity-88 hover:opacity-100'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 text-sm font-semibold text-[#881337]">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-[#991B1B]" aria-hidden="true" />
+                  <span>Critical Priority — Immediate Severe Winter Risk</span>
                 </span>
-                <textarea
-                  rows={4}
-                  required
-                  minLength={10}
-                  maxLength={2000}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe what assistance is needed and any immediate safety considerations."
-                  className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
-                />
+                <span className="text-xs font-semibold text-[#991B1B]">
+                  {priority === 'CRITICAL' ? 'Selected' : 'Select'}
+                </span>
+              </motion.button>
+            </fieldset>
+
+            {/* Your Location (matching blue pin + "Share current location" + crosshair circle + required consent) */}
+            <div className="space-y-2.5">
+              <label
+                htmlFor="ws-approx-location"
+                className="block px-1 text-base font-semibold text-[#132A23]"
+              >
+                Your Location
               </label>
 
-              <div className="space-y-3 rounded-xl border border-[#17241B]/10 bg-[#F8F9F6] p-4">
+              <div className="ws-input-glass flex items-center gap-2.5 rounded-full px-3.5 py-2">
+                <MapPin className="h-5 w-5 shrink-0 text-[#2563EB]" aria-hidden="true" />
+                <input
+                  id="ws-approx-location"
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={200}
+                  value={approximateLocation}
+                  onChange={(e) => setApproximateLocation(e.target.value)}
+                  placeholder="Share current location or neighborhood…"
+                  className="w-full min-h-[36px] bg-transparent text-sm text-[#132A23] placeholder:text-[#2563EB] placeholder:underline focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleUseApproximateLocation}
+                  aria-label="Use approximate device location"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DCEAF4] text-[#2F4F67] transition-colors hover:bg-[#CBE0F0] cursor-pointer"
+                >
+                  <LocateFixed className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="ws-glass-card rounded-[18px] p-3.5 space-y-2">
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={locationConsent}
                     onChange={(e) => setLocationConsent(e.target.checked)}
-                    className="mt-1 h-4 w-4 accent-[#24402E]"
+                    className="mt-1 h-4 w-4 accent-[#0D5E4A]"
                   />
-                  <span className="text-sm leading-relaxed text-[#17241B]">
+                  <span className="text-xs sm:text-sm leading-relaxed text-[#132A23]">
                     <strong>Location-sharing consent:</strong> I consent to sharing an approximate
                     location with verified WinterShield coordinators and assigned responders.
                   </span>
                 </label>
-
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <label className="block flex-1 space-y-1.5">
-                    <span className="text-sm font-medium text-[#17241B]">
-                      Approximate Location (Neighborhood or Street Area)
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={200}
-                      value={approximateLocation}
-                      onChange={(e) => setApproximateLocation(e.target.value)}
-                      placeholder="e.g., North Ward near Oak Ave"
-                      className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleUseApproximateLocation}
-                    className="ws-glass-btn inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-[#17241B] whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <LocateFixed className="h-4 w-4 text-[#24402E]" aria-hidden="true" />
-                    <span>Use Approximate Area</span>
-                  </button>
-                </div>
-
-                {geoStatus ? <p className="text-xs text-[#4C5B50]">{geoStatus}</p> : null}
+                {geoStatus ? <p className="text-xs text-[#36554E] pl-7">{geoStatus}</p> : null}
               </div>
 
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium text-[#17241B]">
-                  Optional Contact Detail (Private to Coordination)
-                </span>
-                <input
-                  type="text"
-                  maxLength={160}
-                  value={contactInfo}
-                  onChange={(e) => setContactInfo(e.target.value)}
-                  placeholder="Phone number or safe callback window"
-                  className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
-                />
-              </label>
+              <input
+                type="text"
+                maxLength={160}
+                value={contactInfo}
+                onChange={(e) => setContactInfo(e.target.value)}
+                aria-label="Optional contact detail"
+                placeholder="Optional callback phone or safe contact window"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23] placeholder:text-[#556E68] focus:outline-none"
+              />
+            </div>
 
-              {submitError ? (
-                <p role="alert" className="text-sm font-medium text-[#991B1B]">
-                  {submitError}
-                </p>
-              ) : null}
+            {/* Info Banner */}
+            <div className="ws-glass-info flex items-start gap-3 rounded-[20px] p-4">
+              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/15 text-[#2563EB]">
+                <Info className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <p className="text-xs sm:text-sm leading-relaxed text-[#132A23]">
+                Help requests are shared with verified coordinators and assigned partner
+                organisations. {EMERGENCY_NON_DISPATCH_NOTICE}
+              </p>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#24402E] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-colors duration-150 hover:bg-[#1B3123] cursor-pointer disabled:opacity-60"
-                >
-                  <span>{submitting ? 'Submitting…' : 'Submit Help Request'}</span>
-                </button>
+            {submitError ? (
+              <div
+                role="alert"
+                className="rounded-2xl border border-[#991B1B]/25 bg-[#FEF2F2]/90 px-4 py-3 text-sm font-medium text-[#991B1B]"
+              >
+                {submitError}
               </div>
-            </form>
-          )}
-        </section>
+            ) : null}
+
+            {/* Send Request Pill CTA */}
+            <motion.button
+              type="submit"
+              disabled={submitting}
+              whileHover={submitting ? undefined : { y: -1.5, scale: 1.005 }}
+              whileTap={submitting ? undefined : { scale: 0.985 }}
+              transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+              className="ws-cta-emerald flex w-full min-h-[58px] items-center justify-between rounded-full px-6 py-3.5 text-white cursor-pointer disabled:opacity-60"
+            >
+              <span className="w-5" aria-hidden="true" />
+              <span className="flex items-center gap-2.5 text-base sm:text-lg font-semibold">
+                <Send className="h-5 w-5" aria-hidden="true" />
+                <span>{submitting ? 'Sending Request…' : 'Send Request'}</span>
+              </span>
+              <ChevronRight className="h-5 w-5 opacity-90" aria-hidden="true" />
+            </motion.button>
+          </form>
+        )
       ) : null}
 
-      {section === 'my-requests' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-          <section className="ws-surface rounded-2xl p-6 lg:col-span-7">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="text-lg font-semibold text-[#17241B]">My Requests</h2>
-              <button
-                type="button"
-                onClick={() => void onRefreshRequests()}
-                disabled={loadingRequests}
-                className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-medium text-[#17241B] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-[#24402E] ${loadingRequests ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>Refresh</span>
-              </button>
+      {/* MY REQUESTS SCREEN */}
+      {currentSubview === 'my-requests' && !isLocked ? (
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Total</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#132A23]">
+                {counts.total}
+              </p>
             </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <select
-                aria-label="Filter by verification status"
-                value={verificationFilter}
-                onChange={(e) => setVerificationFilter(e.target.value as VerificationStatus | 'ALL')}
-                className="min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
-              >
-                <option value="ALL">All Verification States</option>
-                {VerificationStatusSchema.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {VERIFICATION_LABELS[opt]}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by assistance status"
-                value={assistanceFilter}
-                onChange={(e) => setAssistanceFilter(e.target.value as AssistanceStatus | 'ALL')}
-                className="min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
-              >
-                <option value="ALL">All Assistance States</option>
-                {AssistanceStatusSchema.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {ASSISTANCE_LABELS[opt]}
-                  </option>
-                ))}
-              </select>
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Open / Active</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#92400E]">
+                {counts.active}
+              </p>
             </div>
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">In Progress</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#0D5E4A]">
+                {counts.inProgress}
+              </p>
+            </div>
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Resolved</p>
+              <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-[#0F5132]">
+                {counts.resolved}
+              </p>
+            </div>
+          </section>
 
-            <div className="mt-5 divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">
-              {loadingRequests ? (
-                <div className="space-y-3 py-6" aria-busy="true">
-                  <div className="h-5 w-2/3 rounded bg-[#EEF1EC]" />
-                  <div className="h-4 w-1/2 rounded bg-[#EEF1EC]" />
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+            <section className="ws-glass-card rounded-[24px] p-5 sm:p-6 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-[#132A23]">Your Requests</h2>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void onRefreshRequests()}
+                    disabled={loadingRequests}
+                    className="ws-glass-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#132A23] cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 text-[#0D5E4A] ${loadingRequests ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </button>
+                  {accessState.canSubmitHelpRequest ? (
+                    <button
+                      type="button"
+                      onClick={() => setSubview('new-request')}
+                      className="ws-cta-emerald inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <span>New Request</span>
+                    </button>
+                  ) : null}
                 </div>
-              ) : filteredRequests.length === 0 ? (
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <select
+                  aria-label="Filter by verification status"
+                  value={verificationFilter}
+                  onChange={(e) => setVerificationFilter(e.target.value as VerificationStatus | 'ALL')}
+                  className="ws-input-glass min-h-[40px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm text-[#132A23]"
+                >
+                  <option value="ALL">All Verification States</option>
+                  {VerificationStatusSchema.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {VERIFICATION_LABELS[opt]}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Filter by assistance status"
+                  value={assistanceFilter}
+                  onChange={(e) => setAssistanceFilter(e.target.value as AssistanceStatus | 'ALL')}
+                  className="ws-input-glass min-h-[40px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm text-[#132A23]"
+                >
+                  <option value="ALL">All Assistance States</option>
+                  {AssistanceStatusSchema.options.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {ASSISTANCE_LABELS[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="mt-5 divide-y divide-[#132A23]/10 border-t border-[#132A23]/10">
+                {loadingRequests ? (
+                  <div className="space-y-3 py-6" aria-busy="true">
+                    <div className="h-5 w-2/3 rounded-lg bg-[#D8E7EF]" />
+                    <div className="h-4 w-1/2 rounded-lg bg-[#E4EFF4]" />
+                  </div>
+                ) : filteredRequests.length === 0 ? (
+                  <div className="py-8 text-center">
+                    <p className="text-sm font-medium text-[#132A23]">
+                      No matching help requests found
+                    </p>
+                    <p className="mt-1 text-sm text-[#435C56]">
+                      Submit a new request whenever you need cold-weather support.
+                    </p>
+                  </div>
+                ) : (
+                  filteredRequests.map((req) => {
+                    const active = selectedRequest?.id === req.id;
+                    return (
+                      <button
+                        key={req.id}
+                        type="button"
+                        onClick={() => void handleInspectRequest(req)}
+                        className={`w-full py-4 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-white/65 px-3.5 -mx-3.5 rounded-2xl'
+                            : 'hover:bg-white/40 px-2 -mx-2 rounded-2xl'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#132A23]">
+                            {CATEGORY_LABELS[req.category]}
+                          </span>
+                          <span className={`text-xs font-semibold ${getSemanticToneClass(req.priority)}`}>
+                            {PRIORITY_LABELS[req.priority]} Priority
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-sm text-[#435C56]">{req.description}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#435C56]">
+                          <span className={getSemanticToneClass(req.verificationStatus)}>
+                            {VERIFICATION_LABELS[req.verificationStatus]}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className={getSemanticToneClass(req.assistanceStatus)}>
+                            {ASSISTANCE_LABELS[req.assistanceStatus]}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums">
+                            {formatTimestamp(req.createdAt)}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            <section className="ws-glass-card rounded-[24px] p-5 sm:p-6 lg:col-span-5">
+              {!selectedRequest ? (
                 <div className="py-8 text-center">
-                  <p className="text-sm font-medium text-[#17241B]">No matching help requests found</p>
-                  <p className="mt-1 text-sm text-[#4C5B50]">
-                    Submit a new request when you need winter support.
+                  <Clock className="mx-auto h-6 w-6 text-[#0D5E4A]" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-[#132A23]">Select a Request</p>
+                  <p className="mt-1 text-sm text-[#435C56]">
+                    Choose a request to inspect status and coordination history.
                   </p>
                 </div>
               ) : (
-                filteredRequests.map((req) => {
-                  const active = selectedRequest?.id === req.id;
-                  return (
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="text-lg font-semibold text-[#132A23]">
+                      {CATEGORY_LABELS[selectedRequest.category]}
+                    </h3>
+                    <p className="mt-1 break-all font-mono text-xs tabular-nums text-[#435C56]">
+                      ID: {selectedRequest.id}
+                    </p>
+                  </div>
+
+                  {detailError ? (
+                    <p role="alert" className="text-sm font-medium text-[#991B1B]">
+                      {detailError}
+                    </p>
+                  ) : null}
+
+                  <dl className="space-y-2 border-t border-[#132A23]/10 pt-3 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#435C56]">Verification</dt>
+                      <dd
+                        className={`font-semibold ${getSemanticToneClass(selectedRequest.verificationStatus)}`}
+                      >
+                        {VERIFICATION_LABELS[selectedRequest.verificationStatus]}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#435C56]">Assistance</dt>
+                      <dd
+                        className={`font-semibold ${getSemanticToneClass(selectedRequest.assistanceStatus)}`}
+                      >
+                        {ASSISTANCE_LABELS[selectedRequest.assistanceStatus]}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-[#435C56]">Approximate Area</dt>
+                      <dd className="text-right text-[#132A23]">
+                        {selectedRequest.approximateLocation}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <div className="border-t border-[#132A23]/10 pt-3">
+                    <p className="text-xs font-medium text-[#435C56]">Description</p>
+                    <p className="mt-1 text-sm leading-relaxed text-[#132A23]">
+                      {selectedRequest.description}
+                    </p>
+                  </div>
+
+                  <div className="border-t border-[#132A23]/10 pt-3">
+                    <p className="text-xs font-medium text-[#435C56]">Status History</p>
+                    {loadingDetail ? (
+                      <p className="mt-2 text-xs text-[#435C56]">Loading history…</p>
+                    ) : selectedHistory.length === 0 ? (
+                      <p className="mt-2 text-xs text-[#435C56]">No history entries recorded yet.</p>
+                    ) : (
+                      <ol className="mt-2 space-y-2.5">
+                        {selectedHistory.map((entry) => (
+                          <li
+                            key={entry.id}
+                            className="border-b border-[#132A23]/10 pb-2 text-xs last:border-b-0"
+                          >
+                            <div className="flex items-center justify-between gap-2 font-medium text-[#132A23]">
+                              <span>
+                                {entry.track === 'VERIFICATION' ? 'Verification' : 'Assistance'}:{' '}
+                                {entry.previousStatus} → {entry.newStatus}
+                              </span>
+                              <span className="font-mono tabular-nums text-[#435C56]">
+                                {formatTimestamp(entry.createdAt)}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[#435C56]">{entry.reason}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+
+                  <div className="space-y-3 border-t border-[#132A23]/10 pt-3">
                     <button
-                      key={req.id}
                       type="button"
-                      onClick={() => void handleInspectRequest(req)}
-                      className={`w-full py-4 text-left transition-colors cursor-pointer ${
-                        active ? 'bg-[#F1F4EE]/70 px-3 -mx-3 rounded-xl' : 'hover:bg-[#F8F9F6]'
-                      }`}
+                      disabled
+                      className="ws-glass-btn inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-medium text-[#435C56] opacity-70 cursor-not-allowed"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-medium text-[#17241B]">
-                          {CATEGORY_LABELS[req.category]}
-                        </span>
-                        <span className={`text-xs font-semibold ${getSemanticToneClass(req.priority)}`}>
-                          {PRIORITY_LABELS[req.priority]} Priority
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-sm text-[#4C5B50]">{req.description}</p>
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#4C5B50]">
-                        <span className={getSemanticToneClass(req.verificationStatus)}>
-                          {VERIFICATION_LABELS[req.verificationStatus]}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className={getSemanticToneClass(req.assistanceStatus)}>
-                          {ASSISTANCE_LABELS[req.assistanceStatus]}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">{formatTimestamp(req.createdAt)}</span>
-                      </div>
+                      <XCircle className="h-4 w-4" aria-hidden="true" />
+                      <span>Cancel Request (Backend Contract Required)</span>
                     </button>
-                  );
-                })
+                    <MissingContractNotice
+                      title="Resident Request Cancellation Unavailable"
+                      missingContract="POST /api/v1/help-requests/:id/cancel"
+                      description="The existing backend forbids residents from modifying request status directly."
+                    />
+                  </div>
+                </div>
               )}
-            </div>
-          </section>
-
-          <section className="ws-surface rounded-2xl p-6 lg:col-span-5">
-            {!selectedRequest ? (
-              <div className="py-8 text-center">
-                <Clock className="mx-auto h-6 w-6 text-[#4E6747]" aria-hidden="true" />
-                <p className="mt-3 text-sm font-medium text-[#17241B]">Select a Request</p>
-                <p className="mt-1 text-sm text-[#4C5B50]">
-                  Choose a request to view status and timeline history.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-lg font-semibold text-[#17241B]">
-                    {CATEGORY_LABELS[selectedRequest.category]}
-                  </h3>
-                  <p className="mt-1 break-all font-mono text-xs tabular-nums text-[#4C5B50]">
-                    ID: {selectedRequest.id}
-                  </p>
-                </div>
-
-                {detailError ? (
-                  <p role="alert" className="text-sm font-medium text-[#991B1B]">
-                    {detailError}
-                  </p>
-                ) : null}
-
-                <dl className="space-y-2 border-t border-[#17241B]/10 pt-3 text-sm">
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-[#4C5B50]">Verification</dt>
-                    <dd className={`font-medium ${getSemanticToneClass(selectedRequest.verificationStatus)}`}>
-                      {VERIFICATION_LABELS[selectedRequest.verificationStatus]}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-[#4C5B50]">Assistance</dt>
-                    <dd className={`font-medium ${getSemanticToneClass(selectedRequest.assistanceStatus)}`}>
-                      {ASSISTANCE_LABELS[selectedRequest.assistanceStatus]}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-[#4C5B50]">Approximate Area</dt>
-                    <dd className="text-right text-[#17241B]">{selectedRequest.approximateLocation}</dd>
-                  </div>
-                </dl>
-
-                <div className="border-t border-[#17241B]/10 pt-3">
-                  <p className="text-xs font-medium text-[#4C5B50]">Description</p>
-                  <p className="mt-1 text-sm leading-relaxed text-[#17241B]">
-                    {selectedRequest.description}
-                  </p>
-                </div>
-
-                <div className="border-t border-[#17241B]/10 pt-3">
-                  <p className="text-xs font-medium text-[#4C5B50]">Status History</p>
-                  {loadingDetail ? (
-                    <p className="mt-2 text-xs text-[#4C5B50]">Loading history…</p>
-                  ) : selectedHistory.length === 0 ? (
-                    <p className="mt-2 text-xs text-[#4C5B50]">No history entries recorded yet.</p>
-                  ) : (
-                    <ol className="mt-2 space-y-2.5">
-                      {selectedHistory.map((entry) => (
-                        <li
-                          key={entry.id}
-                          className="border-b border-[#17241B]/10 pb-2 text-xs last:border-b-0"
-                        >
-                          <div className="flex items-center justify-between gap-2 font-medium text-[#17241B]">
-                            <span>
-                              {entry.track === 'VERIFICATION' ? 'Verification' : 'Assistance'}:{' '}
-                              {entry.previousStatus} → {entry.newStatus}
-                            </span>
-                            <span className="font-mono tabular-nums text-[#4C5B50]">
-                              {formatTimestamp(entry.createdAt)}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-[#4C5B50]">{entry.reason}</p>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </div>
-
-                <div className="space-y-3 border-t border-[#17241B]/10 pt-3">
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[#17241B]/15 bg-[#F1F4EE] px-4 py-2 text-sm font-medium text-[#4C5B50] opacity-70 cursor-not-allowed"
-                  >
-                    <XCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>Cancel Request (Backend Contract Required)</span>
-                  </button>
-                  <MissingContractNotice
-                    title="Resident Request Cancellation Unavailable"
-                    missingContract="POST /api/v1/help-requests/:id/cancel"
-                    description="The existing backend forbids residents from modifying request status directly."
-                  />
-                </div>
-              </div>
-            )}
-          </section>
+            </section>
+          </div>
         </div>
-      ) : null}
-
-      {section === 'profile' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
-          <div className="flex items-center gap-3">
-            <UserCheck className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
-            <h2 className="text-lg font-semibold text-[#17241B]">Profile &amp; Contact Details</h2>
-          </div>
-
-          <dl className="grid grid-cols-1 gap-4 border-t border-[#17241B]/10 pt-4 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-[#4C5B50]">Google Display Name</dt>
-              <dd className="mt-1 font-medium text-[#17241B]">
-                {rememberedProfile?.displayName || authState.user?.fullName || 'Not provided'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#4C5B50]">Authenticated Email</dt>
-              <dd className="mt-1 break-all font-mono text-[#17241B]">
-                {authState.user?.email ?? 'Unavailable'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#4C5B50]">Remembered Approximate Area</dt>
-              <dd className="mt-1 text-[#17241B]">
-                {rememberedProfile?.approximateArea || 'Not saved'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[#4C5B50]">Backend Verification State</dt>
-              <dd className="mt-1 font-medium text-[#1B5E3A]">{accessState.status}</dd>
-            </div>
-          </dl>
-
-          <MissingContractNotice
-            title="Profile Editing Endpoint Unavailable"
-            missingContract="GET /api/v1/me, PATCH /api/v1/me"
-            description="Display name and saved contact preferences are stored in browser cookies when consented."
-          />
-        </section>
-      ) : null}
-
-      {section === 'settings' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
-          <div className="flex items-center gap-3">
-            <Bell className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
-            <h2 className="text-lg font-semibold text-[#17241B]">
-              Notifications &amp; Account Settings
-            </h2>
-          </div>
-
-          <div className="border-t border-[#17241B]/10 pt-4 text-sm text-[#4C5B50]">
-            <p>
-              Authentication is managed via Google OAuth through Supabase Auth. Session expiry:{' '}
-              <span className="font-mono text-[#17241B]">
-                {authState.expiresAt
-                  ? formatTimestamp(new Date(authState.expiresAt * 1000).toISOString())
-                  : '—'}
-              </span>
-            </p>
-          </div>
-        </section>
       ) : null}
     </div>
   );

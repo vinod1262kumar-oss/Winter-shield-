@@ -70,7 +70,7 @@ export function getSemanticToneClass(status: string): string {
     case 'RESOLVED':
     case 'COMPLETED':
     case 'ACCEPTED':
-      return 'text-[#1B5E3A]';
+      return 'text-[#0F5132]';
     case 'CRITICAL':
     case 'HIGH':
     case 'UNABLE_TO_VERIFY':
@@ -84,6 +84,6 @@ export function getSemanticToneClass(status: string): string {
     case 'PENDING':
       return 'text-[#92400E]';
     default:
-      return 'text-[#3C4E41]';
+      return 'text-[#2D4A43]';
   }
 }

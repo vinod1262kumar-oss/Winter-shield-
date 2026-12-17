@@ -8,6 +8,7 @@ import {
   createInternalRouter,
   type PreflightDiagnosticOptions,
 } from './internal.ts';
+import { createMeRouter } from './me.ts';
 
 export interface V1RouterOptions {
   tokenVerifier?: TokenVerifier;
@@ -17,6 +18,7 @@ export interface V1RouterOptions {
 export function createV1Router(database: DatabaseService, options?: V1RouterOptions): Router {
   const router = Router();
   router.use('/', createHealthRouter(database));
+  router.use('/me', createMeRouter(database, options?.tokenVerifier));
   router.use('/help-requests', createHelpRequestsRouter(database, options?.tokenVerifier));
   router.use('/admin', createAdminRouter(database, options?.tokenVerifier));
   router.use('/internal', createInternalRouter(options?.preflightDiagnostic));

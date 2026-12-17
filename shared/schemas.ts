@@ -201,6 +201,23 @@ export const UpdateProfileRoleSchema = z
   .strict();
 export type UpdateProfileRoleInput = z.infer<typeof UpdateProfileRoleSchema>;
 
+export const ActorProfileSchema = z.object({
+  id: z.string().uuid(),
+  displayName: z.string(),
+  role: ProfileRoleSchema,
+  accountStatus: AccountStatusSchema,
+  organisationId: z.string().uuid().nullable(),
+  organisationApprovalStatus: OrganisationApprovalStatusSchema.nullable(),
+});
+export type ActorProfileView = z.infer<typeof ActorProfileSchema>;
+
+export const AdminOrganisationSummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  approvalStatus: OrganisationApprovalStatusSchema,
+});
+export type AdminOrganisationSummary = z.infer<typeof AdminOrganisationSummarySchema>;
+
 export const HelpRequestAssignmentViewSchema = z.object({
   id: z.string().uuid(),
   requestId: z.string().uuid(),

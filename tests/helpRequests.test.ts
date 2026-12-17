@@ -286,6 +286,25 @@ class InMemoryWinterShieldStore {
         async findUnique(args: { where: { id: string } }) {
           return store.organisations.get(args.where.id) ?? null;
         },
+        async findMany(args?: {
+          select?: { id?: boolean; name?: boolean; approvalStatus?: boolean };
+          orderBy?: { name?: 'asc' | 'desc' };
+        }) {
+          const rows = Array.from(store.organisations.values());
+          if (args?.orderBy?.name === 'asc') {
+            rows.sort((a, b) => a.name.localeCompare(b.name));
+          } else if (args?.orderBy?.name === 'desc') {
+            rows.sort((a, b) => b.name.localeCompare(a.name));
+          }
+          if (!args?.select) {
+            return rows;
+          }
+          return rows.map((org) => ({
+            ...(args.select?.id ? { id: org.id } : {}),
+            ...(args.select?.name ? { name: org.name } : {}),
+            ...(args.select?.approvalStatus ? { approvalStatus: org.approvalStatus } : {}),
+          }));
+        },
         async update(args: {
           where: { id: string };
           data: { approvalStatus: OrganisationApprovalStatus };
@@ -696,7 +715,7 @@ async function withWorkflowServer(
 async function apiJson(
   url: string,
   init: { method?: string; token?: string; body?: unknown },
-): Promise<{ status: number; json: Record<string, unknown>; text: string }> {
+): Promise<{ status: number; headers: Headers; json: Record<string, unknown>; text: string }> {
   const res = await fetch(url, {
     method: init.method ?? 'GET',
     headers: {
@@ -708,6 +727,7 @@ async function apiJson(
   const text = await res.text();
   return {
     status: res.status,
+    headers: res.headers,
     json: JSON.parse(text) as Record<string, unknown>,
     text,
   };
@@ -1705,6 +1725,186 @@ test('Assistance status transitions via /status keep assignment state consistent
       store.assignments.find((a) => a.requestId === requestId)?.assignmentStatus,
       'COMPLETED',
     );
+  });
+});
+
+test('GET /api/v1/me rejects unauthenticated or inactive callers and returns verified actor profile fields', async () => {
+  const store = new InMemoryWinterShieldStore();
+  const { actors, tokens } = seedFixture(store);
+  const pendingResident: InMemoryProfile = {
+    id: crypto.randomUUID(),
+    authSubject: null,
+    displayName: 'Pending Resident',
+    role: 'RESIDENT',
+    accountStatus: 'PENDING',
+    organisationId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  store.profiles.set(pendingResident.id, pendingResident);
+  tokens.set('tok-pending-me', pendingResident.id);
+
+  const tokenVerifier: TokenVerifier = {
+    async verifyAccessToken(token: string) {
+      if (token === 'tok-unprovisioned') {
+        return { subject: 'sub-unprovisioned-me' };
+      }
+      const profileId = tokens.get(token);
+      return profileId ? { profileId } : null;
+    },
+  };
+
+  const prismaDouble = store.createPrismaClientDouble();
+  const database: DatabaseService = {
+    isConfigured: () => true,
+    getClient: () => prismaDouble,
+    async checkReadiness() {
+      return {
+        configured: true,
+        reachable: true,
+        state: 'connected',
+        message: 'Connected',
+      };
+    },
+    async disconnect() {
+      return;
+    },
+  };
+
+  const env = parseEnv({ NODE_ENV: 'test', PORT: '3000' });
+  const app = createApp({ env, database, tokenVerifier });
+  attachApiErrorHandler(app);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  assert.ok(addr && typeof addr === 'object');
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const noToken = await apiJson(`${baseUrl}/api/v1/me`, {});
+    assert.equal(noToken.status, 401);
+    assert.equal((noToken.json.error as { code: string }).code, 'UNAUTHENTICATED');
+
+    const badToken = await apiJson(`${baseUrl}/api/v1/me`, { token: 'invalid-jwt' });
+    assert.equal(badToken.status, 401);
+    assert.equal((badToken.json.error as { code: string }).code, 'INVALID_TOKEN');
+
+    const unprovisioned = await apiJson(`${baseUrl}/api/v1/me`, { token: 'tok-unprovisioned' });
+    assert.equal(unprovisioned.status, 401);
+    assert.equal((unprovisioned.json.error as { code: string }).code, 'IDENTITY_NOT_FOUND');
+
+    const inactive = await apiJson(`${baseUrl}/api/v1/me`, { token: 'tok-pending-me' });
+    assert.equal(inactive.status, 403);
+    assert.equal((inactive.json.error as { code: string }).code, 'ACCOUNT_INACTIVE');
+
+    const adminMe = await apiJson(`${baseUrl}/api/v1/me`, { token: 'tok-admin' });
+    assert.equal(adminMe.status, 200);
+    assert.equal(adminMe.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(adminMe.json.data, {
+      id: actors.platformAdmin.id,
+      displayName: actors.platformAdmin.displayName,
+      role: 'PLATFORM_ADMIN',
+      accountStatus: 'ACTIVE',
+      organisationId: null,
+      organisationApprovalStatus: null,
+    });
+
+    const orgAdminMe = await apiJson(`${baseUrl}/api/v1/me`, { token: 'tok-org-approved' });
+    assert.equal(orgAdminMe.status, 200);
+    assert.deepEqual(orgAdminMe.json.data, {
+      id: actors.approvedOrgAdmin.id,
+      displayName: actors.approvedOrgAdmin.displayName,
+      role: 'ORG_ADMIN',
+      accountStatus: 'ACTIVE',
+      organisationId: actors.approvedOrg.id,
+      organisationApprovalStatus: 'APPROVED',
+    });
+
+    const pendingOrgAdminMe = await apiJson(`${baseUrl}/api/v1/me`, { token: 'tok-org-pending' });
+    assert.equal(pendingOrgAdminMe.status, 200);
+    assert.deepEqual(pendingOrgAdminMe.json.data, {
+      id: actors.unapprovedOrgAdmin.id,
+      displayName: actors.unapprovedOrgAdmin.displayName,
+      role: 'ORG_ADMIN',
+      accountStatus: 'ACTIVE',
+      organisationId: actors.unapprovedOrg.id,
+      organisationApprovalStatus: 'PENDING',
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
+});
+
+test('GET /api/v1/admin/organisations enforces PLATFORM_ADMIN only and returns non-PII organisation summaries', async () => {
+  await withWorkflowServer(async ({ baseUrl, actors }) => {
+    const unauth = await apiJson(`${baseUrl}/api/v1/admin/organisations`, {});
+    assert.equal(unauth.status, 401);
+
+    for (const nonAdminToken of ['tok-resident-a', 'tok-org-approved', 'tok-responder']) {
+      const forbidden = await apiJson(`${baseUrl}/api/v1/admin/organisations`, {
+        token: nonAdminToken,
+      });
+      assert.equal(forbidden.status, 403);
+      assert.equal((forbidden.json.error as { code: string }).code, 'FORBIDDEN');
+    }
+
+    const adminList = await apiJson(`${baseUrl}/api/v1/admin/organisations`, {
+      token: 'tok-admin',
+    });
+    assert.equal(adminList.status, 200);
+    assert.equal(adminList.headers.get('cache-control'), 'no-store');
+    const orgs = adminList.json.data as Array<Record<string, unknown>>;
+    assert.equal(orgs.length, 3);
+    assert.deepEqual(
+      orgs.map((org) => org.name),
+      ['Hackstead Winter Relief', 'Northbridge Logistics', 'Pending Mutual Aid Group'],
+    );
+    for (const org of orgs) {
+      assert.deepEqual(Object.keys(org).sort(), ['approvalStatus', 'id', 'name']);
+    }
+
+    // Existing authorization restriction: ORG_ADMIN, RESPONDER, RESIDENT cannot assign an unassigned request
+    const createRes = await apiJson(`${baseUrl}/api/v1/help-requests`, {
+      method: 'POST',
+      token: 'tok-resident-a',
+      body: {
+        category: 'HEATING_SHELTER',
+        description: 'Authorization verification request for initial assignment guard.',
+        approximateLocation: 'Pinecrest Ward',
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const requestId = String((createRes.json.data as { id: string }).id);
+
+    for (const token of ['tok-resident-a', 'tok-responder', 'tok-org-approved']) {
+      const assignForbidden = await apiJson(
+        `${baseUrl}/api/v1/help-requests/${requestId}/assignments`,
+        {
+          method: 'POST',
+          token,
+          body: { organisationId: actors.approvedOrg.id },
+        },
+      );
+      assert.equal(assignForbidden.status, 403);
+    }
+
+    // PLATFORM_ADMIN assigns approved org -> updates assistanceStatus to ASSIGNED
+    const assignOk = await apiJson(
+      `${baseUrl}/api/v1/help-requests/${requestId}/assignments`,
+      {
+        method: 'POST',
+        token: 'tok-admin',
+        body: {
+          organisationId: actors.approvedOrg.id,
+          notes: 'Controlled demonstration assignment',
+        },
+      },
+    );
+    assert.equal(assignOk.status, 200);
+    assert.equal((assignOk.json.data as { assistanceStatus: string }).assistanceStatus, 'ASSIGNED');
   });
 });
 

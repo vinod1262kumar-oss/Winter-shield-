@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { PrismaClient } from '@prisma/client';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { attachApiErrorHandler, createApp } from '../server/app.ts';
@@ -10,6 +12,7 @@ import type { TokenVerifier } from '../server/middleware/authenticate.ts';
 import type { DatabaseService } from '../server/services/database.ts';
 import {
   type AccountStatus,
+  type AdminOrganisationSummary,
   type AssistanceStatus,
   type AssignmentStatus,
   type HelpRequestCategory,
@@ -24,6 +27,7 @@ import {
 import { resolveSupabasePublicConfig } from '../src/config/supabase.ts';
 import {
   evaluateServerAccessFromListResult,
+  evaluateServerAccessFromMeAndList,
   selectOrganisationVisibleRequests,
   selectResidentVisibleRequests,
   selectVolunteerVisibleRequests,
@@ -33,11 +37,17 @@ import {
   createHelpRequest,
   getHelpRequestById,
   getHelpRequestHistory,
+  getMe,
+  listAdminOrganisations,
   listHelpRequests,
   updateAssistanceProgress,
   verifyHelpRequest,
   type FetchImpl,
 } from '../src/services/helpRequestsApi.ts';
+import {
+  OrganisationWorkspace,
+  filterApprovedOrganisations,
+} from '../src/components/workspaces/OrganisationWorkspace.tsx';
 import {
   clearRememberedProfileCookie,
   CONSENT_COOKIE_NAME,
@@ -273,6 +283,25 @@ class InMemoryFrontendTestStore {
       organisation: {
         async findUnique(args: { where: { id: string } }) {
           return store.organisations.get(args.where.id) ?? null;
+        },
+        async findMany(args?: {
+          select?: { id?: boolean; name?: boolean; approvalStatus?: boolean };
+          orderBy?: { name?: 'asc' | 'desc' };
+        }) {
+          const rows = Array.from(store.organisations.values());
+          if (args?.orderBy?.name === 'asc') {
+            rows.sort((a, b) => a.name.localeCompare(b.name));
+          } else if (args?.orderBy?.name === 'desc') {
+            rows.sort((a, b) => b.name.localeCompare(a.name));
+          }
+          if (!args?.select) {
+            return rows;
+          }
+          return rows.map((org) => ({
+            ...(args.select?.id ? { id: org.id } : {}),
+            ...(args.select?.name ? { name: org.name } : {}),
+            ...(args.select?.approvalStatus ? { approvalStatus: org.approvalStatus } : {}),
+          }));
         },
       },
       emergencyHelpRequest: {
@@ -1077,4 +1106,387 @@ test('cookieConsent remembers person profile & role only when accepted, deletes 
   resetAllCookieConsent(store);
   assert.equal(store.cookies.has(CONSENT_COOKIE_NAME), false);
   assert.equal(store.cookies.has(PROFILE_COOKIE_NAME), false);
+});
+
+test('evaluateServerAccessFromMeAndList prevents empty queues from misclassifying Platform Admin and staff roles', () => {
+  const emptyListResult = {
+    ok: true as const,
+    httpStatus: 200,
+    data: [],
+    requestId: null,
+  };
+
+  const platformAdminEval = evaluateServerAccessFromMeAndList(
+    {
+      ok: true,
+      httpStatus: 200,
+      data: {
+        id: crypto.randomUUID(),
+        displayName: 'Platform Admin',
+        role: 'PLATFORM_ADMIN',
+        accountStatus: 'ACTIVE',
+        organisationId: null,
+        organisationApprovalStatus: null,
+      },
+      requestId: null,
+    },
+    emptyListResult,
+  );
+  assert.equal(platformAdminEval.status, 'active_verified');
+  assert.equal(platformAdminEval.capability, 'admin_or_org_admin_projection');
+  assert.equal(platformAdminEval.canAccessOrganisationDashboard, true);
+  assert.equal(platformAdminEval.canAccessVolunteerDashboard, true);
+  assert.equal(platformAdminEval.canSubmitHelpRequest, false);
+
+  const approvedOrgAdminEval = evaluateServerAccessFromMeAndList(
+    {
+      ok: true,
+      httpStatus: 200,
+      data: {
+        id: crypto.randomUUID(),
+        displayName: 'Org Coordinator',
+        role: 'ORG_ADMIN',
+        accountStatus: 'ACTIVE',
+        organisationId: crypto.randomUUID(),
+        organisationApprovalStatus: 'APPROVED',
+      },
+      requestId: null,
+    },
+    emptyListResult,
+  );
+  assert.equal(approvedOrgAdminEval.status, 'active_verified');
+  assert.equal(approvedOrgAdminEval.canAccessOrganisationDashboard, true);
+  assert.equal(approvedOrgAdminEval.canSubmitHelpRequest, false);
+
+  const pendingOrgAdminEval = evaluateServerAccessFromMeAndList({
+    ok: true,
+    httpStatus: 200,
+    data: {
+      id: crypto.randomUUID(),
+      displayName: 'Pending Org Admin',
+      role: 'ORG_ADMIN',
+      accountStatus: 'ACTIVE',
+      organisationId: crypto.randomUUID(),
+      organisationApprovalStatus: 'PENDING',
+    },
+    requestId: null,
+  });
+  assert.equal(pendingOrgAdminEval.status, 'organisation_not_approved');
+  assert.equal(pendingOrgAdminEval.canAccessOrganisationDashboard, false);
+
+  const responderEval = evaluateServerAccessFromMeAndList(
+    {
+      ok: true,
+      httpStatus: 200,
+      data: {
+        id: crypto.randomUUID(),
+        displayName: 'Responder Sam',
+        role: 'RESPONDER',
+        accountStatus: 'ACTIVE',
+        organisationId: crypto.randomUUID(),
+        organisationApprovalStatus: 'APPROVED',
+      },
+      requestId: null,
+    },
+    emptyListResult,
+  );
+  assert.equal(responderEval.status, 'active_verified');
+  assert.equal(responderEval.capability, 'responder_projection');
+  assert.equal(responderEval.canAccessVolunteerDashboard, true);
+  assert.equal(responderEval.canAccessOrganisationDashboard, false);
+  assert.equal(responderEval.canSubmitHelpRequest, false);
+});
+
+test('Platform Admin UI shows only approved organisations, API enforces admin access, and org assignment sets ASSIGNED', async () => {
+  const store = new InMemoryFrontendTestStore();
+  const approvedOrgId = crypto.randomUUID();
+  const pendingOrgId = crypto.randomUUID();
+  const rejectedOrgId = crypto.randomUUID();
+  const suspendedOrgId = crypto.randomUUID();
+  const residentId = crypto.randomUUID();
+  const orgAdminId = crypto.randomUUID();
+  const platformAdminId = crypto.randomUUID();
+
+  store.organisations.set(approvedOrgId, {
+    id: approvedOrgId,
+    name: 'Beacon Warmth Relief',
+    approvalStatus: 'APPROVED',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  store.organisations.set(pendingOrgId, {
+    id: pendingOrgId,
+    name: 'Pending Aid Collective',
+    approvalStatus: 'PENDING',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  store.organisations.set(rejectedOrgId, {
+    id: rejectedOrgId,
+    name: 'Rejected Shelter Group',
+    approvalStatus: 'REJECTED',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  store.organisations.set(suspendedOrgId, {
+    id: suspendedOrgId,
+    name: 'Suspended Outreach Unit',
+    approvalStatus: 'SUSPENDED',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  store.profiles.set(residentId, {
+    id: residentId,
+    authSubject: 'sub-resident-ui',
+    displayName: 'Resident UI',
+    role: 'RESIDENT',
+    accountStatus: 'ACTIVE',
+    organisationId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  store.profiles.set(orgAdminId, {
+    id: orgAdminId,
+    authSubject: 'sub-org-admin-ui',
+    displayName: 'Org Admin UI',
+    role: 'ORG_ADMIN',
+    accountStatus: 'ACTIVE',
+    organisationId: approvedOrgId,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  store.profiles.set(platformAdminId, {
+    id: platformAdminId,
+    authSubject: 'sub-platform-admin-ui',
+    displayName: 'Platform Admin UI',
+    role: 'PLATFORM_ADMIN',
+    accountStatus: 'ACTIVE',
+    organisationId: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  const tokenToSubject = new Map<string, string>([
+    ['token-resident-ui', 'sub-resident-ui'],
+    ['token-org-admin-ui', 'sub-org-admin-ui'],
+    ['token-platform-admin-ui', 'sub-platform-admin-ui'],
+  ]);
+
+  const tokenVerifier: TokenVerifier = {
+    async verifyAccessToken(token: string) {
+      const subject = tokenToSubject.get(token);
+      return subject ? { subject } : null;
+    },
+  };
+
+  const prisma = store.createPrismaClientDouble();
+  const database: DatabaseService = {
+    isConfigured: () => true,
+    getClient: () => prisma,
+    async checkReadiness() {
+      return {
+        configured: true,
+        reachable: true,
+        state: 'connected',
+        message: 'Connected',
+      };
+    },
+    async disconnect() {},
+  };
+
+  const env = parseEnv({
+    NODE_ENV: 'test',
+    PORT: '3000',
+    SUPABASE_URL: 'https://project.supabase.co',
+  });
+  const app = createApp({ env, database, tokenVerifier });
+  attachApiErrorHandler(app);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const apiFetch: FetchImpl = (input, init) => {
+    const target = typeof input === 'string' && input.startsWith('/') ? `${baseUrl}${input}` : input;
+    return fetch(target, init);
+  };
+
+  try {
+    // Unauthenticated getMe rejected
+    const unauthMe = await getMe('bad-token', { fetchImpl: apiFetch });
+    assert.equal(unauthMe.ok, false);
+    if (!unauthMe.ok) {
+      assert.equal(unauthMe.httpStatus, 401);
+    }
+
+    // Authenticated getMe returns exact actor & empty queue still resolves Platform Admin
+    const adminMe = await getMe('token-platform-admin-ui', { fetchImpl: apiFetch });
+    assert.equal(adminMe.ok, true);
+    if (!adminMe.ok) {
+      return;
+    }
+    const adminEmptyList = await listHelpRequests('token-platform-admin-ui', undefined, {
+      fetchImpl: apiFetch,
+    });
+    assert.equal(adminEmptyList.ok, true);
+    const adminAccess = evaluateServerAccessFromMeAndList(adminMe, adminEmptyList);
+    assert.equal(adminAccess.status, 'active_verified');
+    assert.equal(adminAccess.actor?.role, 'PLATFORM_ADMIN');
+    assert.equal(adminAccess.canAccessOrganisationDashboard, true);
+
+    // Non-admin cannot access listAdminOrganisations
+    for (const nonAdminToken of ['token-resident-ui', 'token-org-admin-ui']) {
+      const deniedOrgs = await listAdminOrganisations(nonAdminToken, { fetchImpl: apiFetch });
+      assert.equal(deniedOrgs.ok, false);
+      if (!deniedOrgs.ok) {
+        assert.equal(deniedOrgs.httpStatus, 403);
+      }
+    }
+
+    // Platform Admin loads organisations and filters to APPROVED only for assignment UI
+    const adminOrgsRes = await listAdminOrganisations('token-platform-admin-ui', {
+      fetchImpl: apiFetch,
+    });
+    assert.equal(adminOrgsRes.ok, true);
+    if (!adminOrgsRes.ok) {
+      return;
+    }
+    assert.equal(adminOrgsRes.data.length, 4);
+    const approvedOnly: AdminOrganisationSummary[] = filterApprovedOrganisations(adminOrgsRes.data);
+    assert.deepEqual(
+      approvedOnly.map((o) => o.name),
+      ['Beacon Warmth Relief'],
+    );
+
+    // Resident creates request (NOT_ASSIGNED)
+    const created = await createHelpRequest(
+      'token-resident-ui',
+      {
+        category: 'HEATING_SHELTER',
+        priority: 'HIGH',
+        description: 'Need emergency warmth assistance in north apartment block.',
+        approximateLocation: 'Cedar Ward',
+      },
+      { fetchImpl: apiFetch },
+    );
+    assert.equal(created.ok, true);
+    if (!created.ok) {
+      return;
+    }
+    assert.equal(created.data.assistanceStatus, 'NOT_ASSIGNED');
+
+    // Render OrganisationWorkspace as PLATFORM_ADMIN: only approved org option appears
+    const publicConfig = resolveSupabasePublicConfig('https://project.supabase.co', 'anon-key');
+    const adminHtml = renderToStaticMarkup(
+      React.createElement(OrganisationWorkspace, {
+        authState: {
+          status: 'signed_in',
+          accessToken: 'token-platform-admin-ui',
+          expiresAt: Math.floor(Date.now() / 1000) + 3600,
+          user: {
+            id: 'sub-platform-admin-ui',
+            email: 'admin@example.org',
+            fullName: 'Platform Admin UI',
+            avatarUrl: null,
+            provider: 'google',
+          },
+          errorMessage: null,
+          publicConfig,
+        },
+        accessState: adminAccess,
+        requests: [created.data],
+        loadingRequests: false,
+        onRefreshRequests: async () => {},
+        onSessionExpired: () => {},
+        organisationsOverride: adminOrgsRes.data,
+        initialSelectedRequest: created.data,
+      }),
+    );
+    assert.ok(adminHtml.includes('Assign to Approved Organisation'));
+    assert.ok(adminHtml.includes('Beacon Warmth Relief'));
+    assert.equal(adminHtml.includes('Pending Aid Collective'), false);
+    assert.equal(adminHtml.includes('Rejected Shelter Group'), false);
+    assert.equal(adminHtml.includes('Suspended Outreach Unit'), false);
+
+    // Render OrganisationWorkspace as ORG_ADMIN: Platform Admin org assignment form stays hidden
+    const orgMe = await getMe('token-org-admin-ui', { fetchImpl: apiFetch });
+    assert.equal(orgMe.ok, true);
+    const orgAccess = evaluateServerAccessFromMeAndList(orgMe);
+    const orgHtml = renderToStaticMarkup(
+      React.createElement(OrganisationWorkspace, {
+        authState: {
+          status: 'signed_in',
+          accessToken: 'token-org-admin-ui',
+          expiresAt: Math.floor(Date.now() / 1000) + 3600,
+          user: {
+            id: 'sub-org-admin-ui',
+            email: 'org@example.org',
+            fullName: 'Org Admin UI',
+            avatarUrl: null,
+            provider: 'google',
+          },
+          errorMessage: null,
+          publicConfig,
+        },
+        accessState: orgAccess,
+        requests: [created.data],
+        loadingRequests: false,
+        onRefreshRequests: async () => {},
+        onSessionExpired: () => {},
+        initialSelectedRequest: created.data,
+      }),
+    );
+    assert.equal(orgHtml.includes('Assign to Approved Organisation'), false);
+
+    // Unapproved org assignment and non-admin assignment remain blocked
+    const orgSelfAssign = await assignHelpRequest(
+      'token-org-admin-ui',
+      created.data.id,
+      { organisationId: approvedOrgId },
+      { fetchImpl: apiFetch },
+    );
+    assert.equal(orgSelfAssign.ok, false);
+    if (!orgSelfAssign.ok) {
+      assert.equal(orgSelfAssign.httpStatus, 403);
+    }
+
+    const assignPendingOrg = await assignHelpRequest(
+      'token-platform-admin-ui',
+      created.data.id,
+      { organisationId: pendingOrgId },
+      { fetchImpl: apiFetch },
+    );
+    assert.equal(assignPendingOrg.ok, false);
+    if (!assignPendingOrg.ok) {
+      assert.equal(assignPendingOrg.httpStatus, 409);
+    }
+
+    // Successful Platform Admin assignment updates assistanceStatus to ASSIGNED
+    const assignRes = await assignHelpRequest(
+      'token-platform-admin-ui',
+      created.data.id,
+      { organisationId: approvedOrgId, notes: 'Controlled demonstration assignment' },
+      { fetchImpl: apiFetch },
+    );
+    assert.equal(assignRes.ok, true);
+    if (assignRes.ok) {
+      assert.equal(assignRes.data.assistanceStatus, 'ASSIGNED');
+    }
+
+    // Resident subsequently sees ASSIGNED status
+    const residentAfter = await getHelpRequestById('token-resident-ui', created.data.id, {
+      fetchImpl: apiFetch,
+    });
+    assert.equal(residentAfter.ok, true);
+    if (residentAfter.ok) {
+      assert.equal(residentAfter.data.assistanceStatus, 'ASSIGNED');
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  }
 });

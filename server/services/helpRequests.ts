@@ -1,5 +1,6 @@
 import {
   type AccountStatus,
+  type AdminOrganisationSummary,
   type AssistanceStatus,
   type AssignHelpRequestInput,
   type AssignmentStatus,
@@ -82,6 +83,7 @@ export interface HelpRequestService {
     requestId: string,
     input: UpdateAssistanceProgressInput,
   ): Promise<HelpRequestView>;
+  listOrganisations(actor: AuthenticatedActor): Promise<AdminOrganisationSummary[]>;
   updateOrganisationApproval(
     actor: AuthenticatedActor,
     organisationId: string,
@@ -895,6 +897,32 @@ export function createHelpRequestService(database: DatabaseService): HelpRequest
       });
 
       return projectHelpRequestForActor(actor, updated);
+    },
+
+    async listOrganisations(actor) {
+      if (actor.role !== 'PLATFORM_ADMIN') {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Only platform administrators may view partner organisations.',
+        );
+      }
+
+      const client = requireDbClient(database);
+      const organisations = await client.organisation.findMany({
+        select: {
+          id: true,
+          name: true,
+          approvalStatus: true,
+        },
+        orderBy: { name: 'asc' },
+      });
+
+      return organisations.map((org) => ({
+        id: org.id,
+        name: org.name,
+        approvalStatus: org.approvalStatus,
+      }));
     },
 
     async updateOrganisationApproval(actor, organisationId, input) {

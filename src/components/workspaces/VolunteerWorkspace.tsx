@@ -35,6 +35,7 @@ import {
   getSemanticToneClass,
 } from '../../utils/formatters.ts';
 import { MissingContractNotice } from '../MissingContractNotice.tsx';
+import { WinterSceneTextarea } from '../WinterSceneTextarea.tsx';
 
 type VolunteerSection = 'dashboard' | 'verification' | 'application' | 'history';
 
@@ -186,16 +187,19 @@ export function VolunteerWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-[#17241B]">Volunteer / Responder Portal</h1>
-          <p className="mt-1 text-sm text-[#4C5B50]">
-            Review authorised field assignments, accept or decline dispatch, and log completion progress.
+          <h1 className="text-2xl sm:text-3xl font-semibold text-white drop-shadow-xs">
+            Volunteer / Responder Portal
+          </h1>
+          <p className="mt-1 text-sm text-white/85">
+            Review authorised field assignments, accept or decline dispatch, and log completion
+            progress.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF1EC] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-full border border-white/55 bg-white/45 p-1 backdrop-blur-md w-fit">
           {(
             [
               { id: 'dashboard', label: 'Assignments' },
@@ -208,10 +212,10 @@ export function VolunteerWorkspace({
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
-              className={`min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
+              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                 section === item.id
-                  ? 'bg-white text-[#17241B] shadow-xs'
-                  : 'text-[#4C5B50] hover:text-[#17241B]'
+                  ? 'bg-[#0D5E4A] text-white shadow-xs'
+                  : 'text-[#132A23] hover:bg-white/60'
               }`}
             >
               {item.label}
@@ -220,7 +224,7 @@ export function VolunteerWorkspace({
         </div>
       </div>
 
-      <div className="ws-surface-subtle rounded-xl p-4 text-sm text-[#2F3F34]">
+      <div className="ws-glass-info rounded-[20px] p-4 text-sm text-[#132A23]">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#92400E]" aria-hidden="true" />
           <p className="leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
@@ -228,18 +232,18 @@ export function VolunteerWorkspace({
       </div>
 
       {section === 'verification' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-5">
           <div className="flex items-start gap-3">
             {isAuthorisedResponder ? (
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E3A]" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#0F5132]" aria-hidden="true" />
             ) : (
-              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             )}
             <div className="space-y-1.5">
-              <h2 className="text-lg font-semibold text-[#17241B]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
                 Responder Verification &amp; Approval Gate
               </h2>
-              <p className="text-sm leading-relaxed text-[#4C5B50]">
+              <p className="text-sm leading-relaxed text-[#435C56]">
                 {authState.status !== 'signed_in'
                   ? 'Sign in with Google above. The backend validates active RESPONDER role provisioning and organisation approval before granting incident access.'
                   : isAuthorisedResponder
@@ -249,32 +253,32 @@ export function VolunteerWorkspace({
             </div>
           </div>
 
-          <dl className="grid grid-cols-1 gap-4 border-t border-[#17241B]/10 pt-4 text-sm sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-4 border-t border-[#132A23]/10 pt-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-[#4C5B50]">Session Status</dt>
-              <dd className="mt-1 font-medium text-[#17241B]">{authState.status}</dd>
+              <dt className="text-[#435C56]">Session Status</dt>
+              <dd className="mt-1 font-medium text-[#132A23]">{authState.status}</dd>
             </div>
             <div>
-              <dt className="text-[#4C5B50]">Backend Access State</dt>
-              <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.status}</dd>
+              <dt className="text-[#435C56]">Backend Access State</dt>
+              <dd className="mt-1 font-mono text-xs text-[#132A23]">{accessState.status}</dd>
             </div>
             <div>
-              <dt className="text-[#4C5B50]">Verified Capability Scope</dt>
-              <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.capability}</dd>
+              <dt className="text-[#435C56]">Verified Capability Scope</dt>
+              <dd className="mt-1 font-mono text-xs text-[#132A23]">{accessState.capability}</dd>
             </div>
           </dl>
         </section>
       ) : null}
 
       {section === 'application' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-6">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-6">
           <div className="flex items-start gap-3">
-            <HeartHandshake className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+            <HeartHandshake className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
                 Volunteer / Responder Application
               </h2>
-              <p className="mt-1 text-sm text-[#4C5B50]">
+              <p className="mt-1 text-sm text-[#435C56]">
                 Prospective volunteers require verified onboarding and administration approval.
               </p>
             </div>
@@ -288,73 +292,77 @@ export function VolunteerWorkspace({
 
           <form
             onSubmit={(e) => e.preventDefault()}
-            className="grid grid-cols-1 gap-4 border-t border-[#17241B]/10 pt-5 sm:grid-cols-2"
+            className="grid grid-cols-1 gap-4 border-t border-[#132A23]/10 pt-5 sm:grid-cols-2"
           >
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Full Name</span>
+              <span className="text-sm font-medium text-[#132A23]">Full Name</span>
               <input
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Applicant legal name"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Contact Phone / Email</span>
+              <span className="text-sm font-medium text-[#132A23]">Contact Phone / Email</span>
               <input
                 type="text"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
                 placeholder="Safe contact channel"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Service Area</span>
+              <span className="text-sm font-medium text-[#132A23]">Service Area</span>
               <input
                 type="text"
                 value={serviceArea}
                 onChange={(e) => setServiceArea(e.target.value)}
                 placeholder="Neighborhoods or transport radius"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Availability Window</span>
+              <span className="text-sm font-medium text-[#132A23]">Availability Window</span>
               <input
                 type="text"
                 value={availability}
                 onChange={(e) => setAvailability(e.target.value)}
                 placeholder="e.g., Weeknights 18:00–23:00"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium text-[#17241B]">Skills &amp; Experience</span>
-              <textarea
+              <span className="text-sm font-medium text-[#132A23]">Skills &amp; Experience</span>
+              <WinterSceneTextarea
+                initialScene="pond"
+                compactScene
                 rows={2}
                 value={skills}
                 onChange={(e) => setSkills(e.target.value)}
                 placeholder="Winter driving, welfare checks, shelter logistics…"
-                className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
+                className="ws-input-glass w-full rounded-2xl p-3.5 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium text-[#17241B]">
+              <span className="text-sm font-medium text-[#132A23]">
                 Relevant Training &amp; Qualifications
               </span>
-              <textarea
+              <WinterSceneTextarea
+                initialScene="hockey"
+                compactScene
                 rows={2}
                 value={trainingQualifications}
                 onChange={(e) => setTrainingQualifications(e.target.value)}
                 placeholder="First aid certification, safeguarding clearance…"
-                className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
+                className="ws-input-glass w-full rounded-2xl p-3.5 text-sm text-[#132A23]"
               />
             </label>
 
@@ -362,7 +370,7 @@ export function VolunteerWorkspace({
               <button
                 type="submit"
                 disabled
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#24402E] px-5 py-2.5 text-sm font-medium text-white opacity-50 cursor-not-allowed"
+                className="ws-cta-emerald inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white opacity-50 cursor-not-allowed"
               >
                 <span>Submit Volunteer Application (Backend Contract Required)</span>
               </button>
@@ -372,14 +380,14 @@ export function VolunteerWorkspace({
       ) : null}
 
       {section !== 'verification' && section !== 'application' && !isAuthorisedResponder ? (
-        <section className="ws-surface rounded-2xl p-6 sm:p-8">
+        <section className="ws-glass-card rounded-[24px] p-6 sm:p-8">
           <div className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             <div className="space-y-2">
-              <h2 className="text-lg font-semibold text-[#17241B]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
                 Responder Assignments Locked
               </h2>
-              <p className="text-sm leading-relaxed text-[#4C5B50]">
+              <p className="text-sm leading-relaxed text-[#435C56]">
                 {authState.status !== 'signed_in'
                   ? 'Sign in with Google above using an approved volunteer responder account to view assigned incidents.'
                   : accessState.message}
@@ -390,70 +398,73 @@ export function VolunteerWorkspace({
       ) : null}
 
       {section === 'dashboard' && isAuthorisedResponder ? (
-        <div className="space-y-6">
-          <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Total Assignments</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17241B]">
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3.5 md:grid-cols-4">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Total Assignments</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#132A23]">
                 {metrics.total}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Pending Response</p>
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Pending Response</p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#92400E]">
                 {metrics.pending}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">In Progress</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#24402E]">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">In Progress</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0D5E4A]">
                 {metrics.inProgress}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Completed</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#1B5E3A]">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Completed</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0F5132]">
                 {metrics.completed}
               </p>
             </div>
           </section>
 
           {actionSuccess ? (
-            <div role="status" className="ws-surface rounded-xl p-4 text-sm text-[#1B5E3A]">
+            <div role="status" className="ws-glass-card rounded-[20px] p-4 text-sm text-[#0F5132]">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{actionSuccess}</p>
+                <p className="font-medium">{actionSuccess}</p>
               </div>
             </div>
           ) : null}
 
           {actionError ? (
-            <div role="alert" className="ws-surface rounded-xl p-4 text-sm text-[#991B1B]">
+            <div
+              role="alert"
+              className="rounded-2xl border border-[#991B1B]/25 bg-[#FEF2F2]/90 p-4 text-sm text-[#991B1B]"
+            >
               <p className="font-medium">{actionError}</p>
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            <section className="ws-surface rounded-2xl p-6 lg:col-span-6">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+            <section className="ws-glass-card rounded-[24px] p-6 lg:col-span-6">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-[#17241B]">Active Assignments</h2>
+                <h2 className="text-lg font-semibold text-[#132A23]">Active Assignments</h2>
                 <button
                   type="button"
                   onClick={() => void onRefreshRequests()}
                   disabled={loadingRequests}
-                  className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-medium text-[#17241B] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="ws-glass-btn inline-flex min-h-[38px] items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#132A23] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw
-                    className={`h-3.5 w-3.5 text-[#24402E] ${loadingRequests ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 text-[#0D5E4A] ${loadingRequests ? 'animate-spin' : ''}`}
                     aria-hidden="true"
                   />
                   <span>Refresh</span>
                 </button>
               </div>
 
-              <div className="mt-4 divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">
+              <div className="mt-4 divide-y divide-[#132A23]/10 border-t border-[#132A23]/10">
                 {activeAssignments.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[#4C5B50]">
+                  <p className="py-8 text-center text-sm text-[#435C56]">
                     No active incidents are currently assigned to you.
                   </p>
                 ) : (
@@ -465,19 +476,21 @@ export function VolunteerWorkspace({
                         type="button"
                         onClick={() => void handleInspectAssignment(req)}
                         className={`w-full py-4 text-left transition-colors cursor-pointer ${
-                          active ? 'bg-[#F1F4EE]/80 px-3 -mx-3 rounded-xl' : 'hover:bg-[#F8F9F6]'
+                          active
+                            ? 'bg-white/65 px-3.5 -mx-3.5 rounded-2xl'
+                            : 'hover:bg-white/40 px-2 -mx-2 rounded-2xl'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium text-[#17241B]">
+                          <span className="font-semibold text-[#132A23]">
                             {CATEGORY_LABELS[req.category]}
                           </span>
                           <span className={`text-xs font-semibold ${getSemanticToneClass(req.priority)}`}>
                             {PRIORITY_LABELS[req.priority]} Priority
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-sm text-[#4C5B50]">{req.description}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#4C5B50]">
+                        <p className="mt-1 line-clamp-2 text-sm text-[#435C56]">{req.description}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#435C56]">
                           <span className={getSemanticToneClass(req.assistanceStatus)}>
                             {ASSISTANCE_LABELS[req.assistanceStatus]}
                           </span>
@@ -491,27 +504,25 @@ export function VolunteerWorkspace({
               </div>
             </section>
 
-            <section className="ws-surface rounded-2xl p-6 lg:col-span-6">
+            <section className="ws-glass-card rounded-[24px] p-6 lg:col-span-6">
               {!selectedRequest ? (
                 <div className="py-10 text-center">
-                  <Clock className="mx-auto h-6 w-6 text-[#4E6747]" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-medium text-[#17241B]">
-                    Select an Assignment
-                  </p>
-                  <p className="mt-1 text-sm text-[#4C5B50]">
+                  <Clock className="mx-auto h-6 w-6 text-[#0D5E4A]" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-[#132A23]">Select an Assignment</p>
+                  <p className="mt-1 text-sm text-[#435C56]">
                     Choose an assignment to review details, accept or decline, and log progress.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-5">
                   <div>
-                    <h3 className="text-lg font-semibold text-[#17241B]">
+                    <h3 className="text-lg font-semibold text-[#132A23]">
                       {CATEGORY_LABELS[selectedRequest.category]}
                     </h3>
-                    <p className="mt-1 break-all font-mono text-xs text-[#4C5B50]">
+                    <p className="mt-1 break-all font-mono text-xs text-[#435C56]">
                       ID: {selectedRequest.id}
                     </p>
-                    <p className="mt-2 text-sm leading-relaxed text-[#17241B]">
+                    <p className="mt-2 text-sm leading-relaxed text-[#132A23]">
                       {selectedRequest.description}
                     </p>
                   </div>
@@ -522,35 +533,39 @@ export function VolunteerWorkspace({
                     </p>
                   ) : null}
 
-                  <dl className="grid grid-cols-1 gap-2 border-t border-[#17241B]/10 pt-3 text-xs sm:grid-cols-2">
+                  <dl className="grid grid-cols-1 gap-2 border-t border-[#132A23]/10 pt-3 text-xs sm:grid-cols-2">
                     <div>
-                      <dt className="text-[#4C5B50]">Verification</dt>
-                      <dd className={`mt-0.5 font-medium ${getSemanticToneClass(selectedRequest.verificationStatus)}`}>
+                      <dt className="text-[#435C56]">Verification</dt>
+                      <dd
+                        className={`mt-0.5 font-semibold ${getSemanticToneClass(selectedRequest.verificationStatus)}`}
+                      >
                         {VERIFICATION_LABELS[selectedRequest.verificationStatus]}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[#4C5B50]">Assistance State</dt>
-                      <dd className={`mt-0.5 font-medium ${getSemanticToneClass(selectedRequest.assistanceStatus)}`}>
+                      <dt className="text-[#435C56]">Assistance State</dt>
+                      <dd
+                        className={`mt-0.5 font-semibold ${getSemanticToneClass(selectedRequest.assistanceStatus)}`}
+                      >
                         {ASSISTANCE_LABELS[selectedRequest.assistanceStatus]}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[#4C5B50]">Approximate Area</dt>
-                      <dd className="mt-0.5 text-[#17241B]">
+                      <dt className="text-[#435C56]">Approximate Area</dt>
+                      <dd className="mt-0.5 text-[#132A23]">
                         {selectedRequest.approximateLocation}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[#4C5B50]">Contact Detail</dt>
-                      <dd className="mt-0.5 font-mono text-[#17241B]">
+                      <dt className="text-[#435C56]">Contact Detail</dt>
+                      <dd className="mt-0.5 font-mono text-[#132A23]">
                         {selectedRequest.contactInfo ?? 'Not provided'}
                       </dd>
                     </div>
                   </dl>
 
-                  <div className="space-y-3 border-t border-[#17241B]/10 pt-4">
-                    <p className="text-sm font-semibold text-[#17241B]">
+                  <div className="space-y-3 border-t border-[#132A23]/10 pt-4">
+                    <p className="text-sm font-semibold text-[#132A23]">
                       Field Response &amp; Progress Update
                     </p>
                     <input
@@ -559,7 +574,7 @@ export function VolunteerWorkspace({
                       value={reasonInput}
                       onChange={(e) => setReasonInput(e.target.value)}
                       placeholder="Update reason (optional)"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-4 py-2 text-sm text-[#132A23]"
                     />
                     <input
                       type="text"
@@ -567,7 +582,7 @@ export function VolunteerWorkspace({
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
                       placeholder="Field notes (optional)"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-4 py-2 text-sm text-[#132A23]"
                     />
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -581,9 +596,9 @@ export function VolunteerWorkspace({
                             'Responder accepted incident assignment',
                           )
                         }
-                        className="ws-glass-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-[#17241B] cursor-pointer disabled:opacity-60"
+                        className="ws-glass-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#132A23] cursor-pointer disabled:opacity-60"
                       >
-                        <CheckCircle2 className="h-4 w-4 text-[#1B5E3A]" aria-hidden="true" />
+                        <CheckCircle2 className="h-4 w-4 text-[#0F5132]" aria-hidden="true" />
                         <span>Accept Assignment</span>
                       </button>
 
@@ -597,7 +612,7 @@ export function VolunteerWorkspace({
                             'Responder declined assignment',
                           )
                         }
-                        className="ws-glass-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-[#991B1B] cursor-pointer disabled:opacity-60"
+                        className="ws-glass-btn inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#991B1B] cursor-pointer disabled:opacity-60"
                       >
                         <XCircle className="h-4 w-4" aria-hidden="true" />
                         <span>Decline Assignment</span>
@@ -613,7 +628,7 @@ export function VolunteerWorkspace({
                             'Responder began assistance',
                           )
                         }
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#24402E] px-4 py-2 text-xs font-medium text-white cursor-pointer hover:bg-[#1B3123] disabled:opacity-60"
+                        className="ws-cta-emerald inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
                       >
                         <PlayCircle className="h-4 w-4" aria-hidden="true" />
                         <span>Start In-Progress</span>
@@ -629,7 +644,7 @@ export function VolunteerWorkspace({
                             'Responder completed assistance delivery',
                           )
                         }
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1B5E3A] px-4 py-2 text-xs font-medium text-white cursor-pointer hover:bg-[#14472C] disabled:opacity-60"
+                        className="ws-cta-emerald inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
                       >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         <span>Mark Completed</span>
@@ -637,28 +652,28 @@ export function VolunteerWorkspace({
                     </div>
                   </div>
 
-                  <div className="border-t border-[#17241B]/10 pt-4">
-                    <p className="text-xs font-medium text-[#4C5B50]">Public Status Timeline</p>
+                  <div className="border-t border-[#132A23]/10 pt-4">
+                    <p className="text-xs font-medium text-[#435C56]">Public Status Timeline</p>
                     {loadingDetail ? (
-                      <p className="mt-1.5 text-xs text-[#4C5B50]">Loading history…</p>
+                      <p className="mt-1.5 text-xs text-[#435C56]">Loading history…</p>
                     ) : selectedHistory.length === 0 ? (
-                      <p className="mt-1.5 text-xs text-[#4C5B50]">No timeline entries yet.</p>
+                      <p className="mt-1.5 text-xs text-[#435C56]">No timeline entries yet.</p>
                     ) : (
                       <ol className="mt-2 space-y-2 text-xs">
                         {selectedHistory.map((entry) => (
                           <li
                             key={entry.id}
-                            className="border-b border-[#17241B]/10 pb-2 last:border-b-0"
+                            className="border-b border-[#132A23]/10 pb-2 last:border-b-0"
                           >
-                            <div className="flex items-center justify-between gap-2 font-medium text-[#17241B]">
+                            <div className="flex items-center justify-between gap-2 font-medium text-[#132A23]">
                               <span>
                                 {entry.track}: {entry.previousStatus} → {entry.newStatus}
                               </span>
-                              <span className="font-mono text-[#4C5B50]">
+                              <span className="font-mono text-[#435C56]">
                                 {formatTimestamp(entry.createdAt)}
                               </span>
                             </div>
-                            <p className="mt-0.5 text-[#4C5B50]">{entry.reason}</p>
+                            <p className="mt-0.5 text-[#435C56]">{entry.reason}</p>
                           </li>
                         ))}
                       </ol>
@@ -672,35 +687,35 @@ export function VolunteerWorkspace({
       ) : null}
 
       {section === 'history' && isAuthorisedResponder ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-4">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <History className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
+            <History className="h-5 w-5 text-[#0D5E4A]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">Completed Assignment History</h2>
-              <p className="text-sm text-[#4C5B50]">
+              <h2 className="text-lg font-semibold text-[#132A23]">Completed Assignment History</h2>
+              <p className="text-sm text-[#435C56]">
                 Incidents resolved by your responder session.
               </p>
             </div>
           </div>
 
           {completedAssignments.length === 0 ? (
-            <p className="border-t border-[#17241B]/10 pt-4 text-sm text-[#4C5B50]">
+            <p className="border-t border-[#132A23]/10 pt-4 text-sm text-[#435C56]">
               No completed assignments recorded yet.
             </p>
           ) : (
-            <div className="divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">
+            <div className="divide-y divide-[#132A23]/10 border-t border-[#132A23]/10">
               {completedAssignments.map((req) => (
                 <div key={req.id} className="py-4 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#17241B]">
+                    <span className="font-semibold text-[#132A23]">
                       {CATEGORY_LABELS[req.category]} · {req.approximateLocation}
                     </span>
-                    <span className="font-mono text-xs text-[#4C5B50]">
+                    <span className="font-mono text-xs text-[#435C56]">
                       {formatTimestamp(req.updatedAt)}
                     </span>
                   </div>
-                  <p className="mt-1 text-[#4C5B50]">{req.description}</p>
-                  <p className="mt-1 text-xs font-semibold text-[#1B5E3A]">
+                  <p className="mt-1 text-[#435C56]">{req.description}</p>
+                  <p className="mt-1 text-xs font-semibold text-[#0F5132]">
                     {ASSISTANCE_LABELS[req.assistanceStatus]}
                   </p>
                 </div>

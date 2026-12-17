@@ -1,11 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  FileText,
   History,
   Lock,
   RefreshCw,
@@ -20,6 +19,7 @@ import {
   UpdateAssistanceProgressSchema,
   VerificationOutcomeSchema,
   VerifyHelpRequestSchema,
+  type AdminOrganisationSummary,
   type AssistanceStatus,
   type HelpRequestView,
   type RequestStatusHistoryView,
@@ -30,6 +30,7 @@ import {
   assignHelpRequest,
   getHelpRequestById,
   getHelpRequestHistory,
+  listAdminOrganisations,
   updateAssistanceProgress,
   verifyHelpRequest,
 } from '../../services/helpRequestsApi.ts';
@@ -43,6 +44,7 @@ import {
   formatTimestamp,
   getSemanticToneClass,
 } from '../../utils/formatters.ts';
+import { WinterSceneTextarea } from '../WinterSceneTextarea.tsx';
 import { MissingContractNotice } from '../MissingContractNotice.tsx';
 
 type OrganisationSection = 'dashboard' | 'verification' | 'application' | 'team' | 'history';
@@ -54,6 +56,8 @@ interface OrganisationWorkspaceProps {
   loadingRequests: boolean;
   onRefreshRequests: () => Promise<void>;
   onSessionExpired: () => void;
+  organisationsOverride?: AdminOrganisationSummary[];
+  initialSelectedRequest?: HelpRequestView | null;
 }
 
 const VERIFICATION_OUTCOME_LABELS: Record<VerificationOutcome, string> = {
@@ -62,6 +66,12 @@ const VERIFICATION_OUTCOME_LABELS: Record<VerificationOutcome, string> = {
   UNABLE_TO_VERIFY: 'Unable to Verify',
 };
 
+export function filterApprovedOrganisations(
+  organisations: ReadonlyArray<AdminOrganisationSummary>,
+): AdminOrganisationSummary[] {
+  return organisations.filter((org) => org.approvalStatus === 'APPROVED');
+}
+
 export function OrganisationWorkspace({
   authState,
   accessState,
@@ -69,19 +79,34 @@ export function OrganisationWorkspace({
   loadingRequests,
   onRefreshRequests,
   onSessionExpired,
+  organisationsOverride,
+  initialSelectedRequest = null,
 }: OrganisationWorkspaceProps) {
   const isApprovedOrganisationActor =
     authState.status === 'signed_in' && accessState.canAccessOrganisationDashboard;
+  const isPlatformAdmin =
+    authState.status === 'signed_in' && accessState.actor?.role === 'PLATFORM_ADMIN';
 
   const [section, setSection] = useState<OrganisationSection>(
     isApprovedOrganisationActor ? 'dashboard' : 'verification',
   );
 
   // Selected request & history state
-  const [selectedRequest, setSelectedRequest] = useState<HelpRequestView | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<HelpRequestView | null>(
+    initialSelectedRequest,
+  );
   const [selectedHistory, setSelectedHistory] = useState<RequestStatusHistoryView[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+
+  // Platform Admin organisation assignment state
+  const [organisations, setOrganisations] = useState<AdminOrganisationSummary[]>(
+    organisationsOverride ?? [],
+  );
+  const [loadingOrganisations, setLoadingOrganisations] = useState(false);
+  const [organisationsError, setOrganisationsError] = useState<string | null>(null);
+  const [selectedOrganisationId, setSelectedOrganisationId] = useState('');
+  const [orgAssignmentNotes, setOrgAssignmentNotes] = useState('');
 
   // Verification action state
   const [verifyOutcome, setVerifyOutcome] = useState<VerificationOutcome>('UNDER_REVIEW');
@@ -101,6 +126,62 @@ export function OrganisationWorkspace({
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const approvedOrganisations = useMemo(
+    () => filterApprovedOrganisations(organisations),
+    [organisations],
+  );
+
+  useEffect(() => {
+    if (organisationsOverride !== undefined) {
+      setOrganisations(organisationsOverride);
+      setOrganisationsError(null);
+      return;
+    }
+
+    if (!isPlatformAdmin || !authState.accessToken) {
+      setOrganisations([]);
+      setOrganisationsError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLoadingOrganisations(true);
+    setOrganisationsError(null);
+
+    void listAdminOrganisations(authState.accessToken, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (!res.ok) {
+          if (res.code === 'UNAUTHENTICATED' || res.code === 'INVALID_TOKEN') {
+            onSessionExpired();
+          }
+          setOrganisationsError(res.message);
+          setOrganisations([]);
+          return;
+        }
+        setOrganisations(res.data);
+        setOrganisationsError(null);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        if (!controller.signal.aborted) {
+          setOrganisationsError('Unable to load partner organisations right now.');
+          setOrganisations([]);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingOrganisations(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [organisationsOverride, isPlatformAdmin, authState.accessToken, onSessionExpired]);
 
   // Organisation Application Form preview state
   const [orgName, setOrgName] = useState('');
@@ -205,6 +286,46 @@ export function OrganisationWorkspace({
     }
   };
 
+  const handleAssignOrganisation = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!authState.accessToken || !selectedRequest || !isPlatformAdmin) {
+      return;
+    }
+    setActionError(null);
+    setActionSuccess(null);
+
+    const payload = {
+      organisationId: selectedOrganisationId.trim(),
+      ...(orgAssignmentNotes.trim().length > 0 ? { notes: orgAssignmentNotes.trim() } : {}),
+    };
+
+    const parsed = AssignHelpRequestSchema.safeParse(payload);
+    if (!parsed.success) {
+      setActionError(parsed.error.issues[0]?.message ?? 'Select an approved organisation.');
+      return;
+    }
+
+    setActionBusy(true);
+    try {
+      const res = await assignHelpRequest(authState.accessToken, selectedRequest.id, parsed.data);
+      if (!res.ok) {
+        if (res.code === 'UNAUTHENTICATED' || res.code === 'INVALID_TOKEN') {
+          onSessionExpired();
+        }
+        setActionError(res.message);
+        return;
+      }
+
+      setSelectedOrganisationId('');
+      setOrgAssignmentNotes('');
+      setActionSuccess('Organisation assignment recorded on the backend.');
+      await onRefreshRequests();
+      await handleInspectRequest(res.data);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleAssignResponder = async (event: FormEvent) => {
     event.preventDefault();
     if (!authState.accessToken || !selectedRequest) {
@@ -253,7 +374,9 @@ export function OrganisationWorkspace({
     setActionError(null);
     setActionSuccess(null);
 
-    const assignmentStatusMap: Partial<Record<AssistanceStatus, 'ACCEPTED' | 'IN_PROGRESS' | 'COMPLETED' | 'DECLINED'>> = {
+    const assignmentStatusMap: Partial<
+      Record<AssistanceStatus, 'ACCEPTED' | 'IN_PROGRESS' | 'COMPLETED' | 'DECLINED'>
+    > = {
       ASSIGNED: 'ACCEPTED',
       IN_PROGRESS: 'IN_PROGRESS',
       RESOLVED: 'COMPLETED',
@@ -303,16 +426,21 @@ export function OrganisationWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-[#17241B]">Partner Organisation Portal</h1>
-          <p className="mt-1 text-sm text-[#4C5B50]">
-            Verify assigned cold-weather requests, dispatch approved responders, and maintain audit logs.
+          <h1 className="text-2xl sm:text-3xl font-semibold text-white drop-shadow-xs">
+            {isPlatformAdmin
+              ? 'Platform Admin & Organisation Portal'
+              : 'Partner Organisation Portal'}
+          </h1>
+          <p className="mt-1 text-sm text-white/85">
+            Verify assigned cold-weather requests, dispatch approved responders, and maintain audit
+            logs.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF1EC] p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-full border border-white/55 bg-white/45 p-1 backdrop-blur-md w-fit">
           {(
             [
               { id: 'dashboard', label: 'Assigned Incidents' },
@@ -326,10 +454,10 @@ export function OrganisationWorkspace({
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
-              className={`min-h-[40px] rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors duration-150 ${
+              className={`min-h-[38px] rounded-full px-3.5 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all ${
                 section === item.id
-                  ? 'bg-white text-[#17241B] shadow-xs'
-                  : 'text-[#4C5B50] hover:text-[#17241B]'
+                  ? 'bg-[#0D5E4A] text-white shadow-xs'
+                  : 'text-[#132A23] hover:bg-white/60'
               }`}
             >
               {item.label}
@@ -338,7 +466,7 @@ export function OrganisationWorkspace({
         </div>
       </div>
 
-      <div className="ws-surface-subtle rounded-xl p-4 text-sm text-[#2F3F34]">
+      <div className="ws-glass-info rounded-[20px] p-4 text-sm text-[#132A23]">
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#92400E]" aria-hidden="true" />
           <p className="leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
@@ -346,18 +474,18 @@ export function OrganisationWorkspace({
       </div>
 
       {section === 'verification' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-5">
           <div className="flex items-start gap-3">
             {isApprovedOrganisationActor ? (
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#1B5E3A]" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#0F5132]" aria-hidden="true" />
             ) : (
-              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+              <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             )}
             <div className="space-y-1.5">
-              <h2 className="text-lg font-semibold text-[#17241B]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
                 Organisation Approval &amp; Access Gate
               </h2>
-              <p className="text-sm leading-relaxed text-[#4C5B50]">
+              <p className="text-sm leading-relaxed text-[#435C56]">
                 {authState.status !== 'signed_in'
                   ? 'Sign in with Google above. The backend enforces active ORG_ADMIN role membership and APPROVED organisation status before unlocking organisation workflows.'
                   : isApprovedOrganisationActor
@@ -367,32 +495,32 @@ export function OrganisationWorkspace({
             </div>
           </div>
 
-          <dl className="grid grid-cols-1 gap-4 border-t border-[#17241B]/10 pt-4 text-sm sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-4 border-t border-[#132A23]/10 pt-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-[#4C5B50]">Session Status</dt>
-              <dd className="mt-1 font-medium text-[#17241B]">{authState.status}</dd>
+              <dt className="text-[#435C56]">Session Status</dt>
+              <dd className="mt-1 font-medium text-[#132A23]">{authState.status}</dd>
             </div>
             <div>
-              <dt className="text-[#4C5B50]">Backend Access State</dt>
-              <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.status}</dd>
+              <dt className="text-[#435C56]">Backend Access State</dt>
+              <dd className="mt-1 font-mono text-xs text-[#132A23]">{accessState.status}</dd>
             </div>
             <div>
-              <dt className="text-[#4C5B50]">Verified Capability Scope</dt>
-              <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.capability}</dd>
+              <dt className="text-[#435C56]">Verified Capability Scope</dt>
+              <dd className="mt-1 font-mono text-xs text-[#132A23]">{accessState.capability}</dd>
             </div>
           </dl>
         </section>
       ) : null}
 
       {section === 'application' ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-6">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-6">
           <div className="flex items-start gap-3">
-            <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+            <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
                 Partner Organisation Onboarding Application
               </h2>
-              <p className="mt-1 text-sm text-[#4C5B50]">
+              <p className="mt-1 text-sm text-[#435C56]">
                 Required details for partner emergency coordination approval.
               </p>
             </div>
@@ -406,72 +534,75 @@ export function OrganisationWorkspace({
 
           <form
             onSubmit={(e) => e.preventDefault()}
-            className="grid grid-cols-1 gap-4 border-t border-[#17241B]/10 pt-5 sm:grid-cols-2"
+            className="grid grid-cols-1 gap-4 border-t border-[#132A23]/10 pt-5 sm:grid-cols-2"
           >
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Organisation Legal Name</span>
+              <span className="text-sm font-medium text-[#132A23]">Organisation Legal Name</span>
               <input
                 type="text"
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 placeholder="e.g., North Ward Community Warmth Network"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Organisation Type</span>
+              <span className="text-sm font-medium text-[#132A23]">Organisation Type</span>
               <input
                 type="text"
                 value={orgType}
                 onChange={(e) => setOrgType(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Authorised Contact Person</span>
+              <span className="text-sm font-medium text-[#132A23]">Authorised Contact Person</span>
               <input
                 type="text"
                 value={contactPerson}
                 onChange={(e) => setContactPerson(e.target.value)}
                 placeholder="Full name of designated coordinator"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[#17241B]">Official Contact Email / Phone</span>
+              <span className="text-sm font-medium text-[#132A23]">
+                Official Contact Email / Phone
+              </span>
               <input
                 type="text"
                 value={contactDetail}
                 onChange={(e) => setContactDetail(e.target.value)}
                 placeholder="coordinator@organisation.org"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium text-[#17241B]">Location &amp; Service Area</span>
+              <span className="text-sm font-medium text-[#132A23]">Location &amp; Service Area</span>
               <input
                 type="text"
                 value={serviceArea}
                 onChange={(e) => setServiceArea(e.target.value)}
                 placeholder="Municipal districts and operating hours"
-                className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
+                className="ws-input-glass w-full min-h-[44px] rounded-full px-4 py-2 text-sm text-[#132A23]"
               />
             </label>
 
             <label className="block space-y-1.5 sm:col-span-2">
-              <span className="text-sm font-medium text-[#17241B]">
+              <span className="text-sm font-medium text-[#132A23]">
                 Services &amp; Available Resources
               </span>
-              <textarea
+              <WinterSceneTextarea
+                initialScene="pond"
                 rows={3}
                 value={servicesOffered}
                 onChange={(e) => setServicesOffered(e.target.value)}
                 placeholder="Warm shelter capacity, hot meal delivery, welfare checks..."
-                className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
+                className="ws-input-glass w-full rounded-2xl p-3.5 text-sm text-[#132A23]"
               />
             </label>
 
@@ -479,7 +610,7 @@ export function OrganisationWorkspace({
               <button
                 type="submit"
                 disabled
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#24402E] px-5 py-2.5 text-sm font-medium text-white opacity-50 cursor-not-allowed"
+                className="ws-cta-emerald inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white opacity-50 cursor-not-allowed"
               >
                 <span>Submit Application (Backend Contract Required)</span>
               </button>
@@ -489,14 +620,12 @@ export function OrganisationWorkspace({
       ) : null}
 
       {section !== 'verification' && section !== 'application' && !isApprovedOrganisationActor ? (
-        <section className="ws-surface rounded-2xl p-6 sm:p-8">
+        <section className="ws-glass-card rounded-[24px] p-6 sm:p-8">
           <div className="flex items-start gap-3">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#0D5E4A]" aria-hidden="true" />
             <div className="space-y-2">
-              <h2 className="text-lg font-semibold text-[#17241B]">
-                Organisation Portal Locked
-              </h2>
-              <p className="text-sm leading-relaxed text-[#4C5B50]">
+              <h2 className="text-lg font-semibold text-[#132A23]">Organisation Portal Locked</h2>
+              <p className="text-sm leading-relaxed text-[#435C56]">
                 {authState.status !== 'signed_in'
                   ? 'Sign in with Google above using an approved organisation administrator account to manage assigned incident requests.'
                   : accessState.message}
@@ -507,76 +636,81 @@ export function OrganisationWorkspace({
       ) : null}
 
       {section === 'dashboard' && isApprovedOrganisationActor ? (
-        <div className="space-y-6">
-          <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Assigned Incidents</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17241B]">
+        <div className="space-y-5">
+          <section className="grid grid-cols-2 gap-3.5 md:grid-cols-5">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Assigned Incidents</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#132A23]">
                 {metrics.total}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Needs Verification</p>
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Needs Verification</p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#92400E]">
                 {metrics.needsVerification}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Confirmed</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#1B5E3A]">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">Confirmed</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0F5132]">
                 {metrics.confirmed}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">In Progress</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#24402E]">
+            <div className="ws-glass-card rounded-[20px] p-4">
+              <p className="text-xs font-medium text-[#435C56]">In Progress</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0D5E4A]">
                 {metrics.inProgress}
               </p>
             </div>
-            <div className="ws-surface rounded-2xl p-4 col-span-2 md:col-span-1">
-              <p className="text-xs font-medium text-[#4C5B50]">Resolved</p>
-              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#1B5E3A]">
+            <div className="ws-glass-card rounded-[20px] p-4 col-span-2 md:col-span-1">
+              <p className="text-xs font-medium text-[#435C56]">Resolved</p>
+              <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#0F5132]">
                 {metrics.resolved}
               </p>
             </div>
           </section>
 
           {actionSuccess ? (
-            <div role="status" className="ws-surface rounded-xl p-4 text-sm text-[#1B5E3A]">
+            <div role="status" className="ws-glass-card rounded-[20px] p-4 text-sm text-[#0F5132]">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{actionSuccess}</p>
+                <p className="font-medium">{actionSuccess}</p>
               </div>
             </div>
           ) : null}
 
           {actionError ? (
-            <div role="alert" className="ws-surface rounded-xl p-4 text-sm text-[#991B1B]">
+            <div
+              role="alert"
+              className="rounded-2xl border border-[#991B1B]/25 bg-[#FEF2F2]/90 p-4 text-sm text-[#991B1B]"
+            >
               <p className="font-medium">{actionError}</p>
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            <section className="ws-surface rounded-2xl p-6 lg:col-span-6">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+            <section className="ws-glass-card rounded-[24px] p-6 lg:col-span-6">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-[#17241B]">Assigned Community Incidents</h2>
+                <h2 className="text-lg font-semibold text-[#132A23]">
+                  Assigned Community Incidents
+                </h2>
                 <button
                   type="button"
                   onClick={() => void onRefreshRequests()}
                   disabled={loadingRequests}
-                  className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-medium text-[#17241B] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="ws-glass-btn inline-flex min-h-[38px] items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#132A23] whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw
-                    className={`h-3.5 w-3.5 text-[#24402E] ${loadingRequests ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 text-[#0D5E4A] ${loadingRequests ? 'animate-spin' : ''}`}
                     aria-hidden="true"
                   />
                   <span>Refresh</span>
                 </button>
               </div>
 
-              <div className="mt-4 divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">
+              <div className="mt-4 divide-y divide-[#132A23]/10 border-t border-[#132A23]/10">
                 {requests.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[#4C5B50]">
+                  <p className="py-8 text-center text-sm text-[#435C56]">
                     No requests are currently assigned to your organisation.
                   </p>
                 ) : (
@@ -588,19 +722,21 @@ export function OrganisationWorkspace({
                         type="button"
                         onClick={() => void handleInspectRequest(req)}
                         className={`w-full py-4 text-left transition-colors cursor-pointer ${
-                          active ? 'bg-[#F1F4EE]/80 px-3 -mx-3 rounded-xl' : 'hover:bg-[#F8F9F6]'
+                          active
+                            ? 'bg-white/65 px-3.5 -mx-3.5 rounded-2xl'
+                            : 'hover:bg-white/40 px-2 -mx-2 rounded-2xl'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium text-[#17241B]">
+                          <span className="font-semibold text-[#132A23]">
                             {CATEGORY_LABELS[req.category]}
                           </span>
                           <span className={`text-xs font-semibold ${getSemanticToneClass(req.priority)}`}>
                             {PRIORITY_LABELS[req.priority]} Priority
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-2 text-sm text-[#4C5B50]">{req.description}</p>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#4C5B50]">
+                        <p className="mt-1 line-clamp-2 text-sm text-[#435C56]">{req.description}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#435C56]">
                           <span className={getSemanticToneClass(req.verificationStatus)}>
                             {VERIFICATION_LABELS[req.verificationStatus]}
                           </span>
@@ -618,39 +754,55 @@ export function OrganisationWorkspace({
               </div>
             </section>
 
-            <section className="ws-surface rounded-2xl p-6 lg:col-span-6">
+            <section className="ws-glass-card rounded-[24px] p-6 lg:col-span-6">
               {!selectedRequest ? (
                 <div className="py-10 text-center">
-                  <Clock className="mx-auto h-6 w-6 text-[#4E6747]" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-medium text-[#17241B]">
+                  <Clock className="mx-auto h-6 w-6 text-[#0D5E4A]" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-[#132A23]">
                     Select an Incident to Coordinate
                   </p>
-                  <p className="mt-1 text-sm text-[#4C5B50]">
+                  <p className="mt-1 text-sm text-[#435C56]">
                     Choose an assigned request to record verification outcomes or assign responders.
                   </p>
                 </div>
               ) : (
                 <div className="space-y-6">
                   <div>
-                    <h3 className="text-lg font-semibold text-[#17241B]">
+                    <h3 className="text-lg font-semibold text-[#132A23]">
                       {CATEGORY_LABELS[selectedRequest.category]}
                     </h3>
-                    <p className="mt-1 break-all font-mono text-xs text-[#4C5B50]">
+                    <p className="mt-1 break-all font-mono text-xs text-[#435C56]">
                       ID: {selectedRequest.id}
                     </p>
-                    <p className="mt-2 text-sm leading-relaxed text-[#17241B]">
+                    <p className="mt-2 text-sm leading-relaxed text-[#132A23]">
                       {selectedRequest.description}
                     </p>
-                    <dl className="mt-3 grid grid-cols-1 gap-2 border-t border-[#17241B]/10 pt-3 text-xs sm:grid-cols-2">
+                    <dl className="mt-3 grid grid-cols-1 gap-2 border-t border-[#132A23]/10 pt-3 text-xs sm:grid-cols-2">
                       <div>
-                        <dt className="text-[#4C5B50]">Approximate Area</dt>
-                        <dd className="mt-0.5 font-medium text-[#17241B]">
+                        <dt className="text-[#435C56]">Verification</dt>
+                        <dd
+                          className={`mt-0.5 font-semibold ${getSemanticToneClass(selectedRequest.verificationStatus)}`}
+                        >
+                          {VERIFICATION_LABELS[selectedRequest.verificationStatus]}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#435C56]">Assistance</dt>
+                        <dd
+                          className={`mt-0.5 font-semibold ${getSemanticToneClass(selectedRequest.assistanceStatus)}`}
+                        >
+                          {ASSISTANCE_LABELS[selectedRequest.assistanceStatus]}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#435C56]">Approximate Area</dt>
+                        <dd className="mt-0.5 font-medium text-[#132A23]">
                           {selectedRequest.approximateLocation}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[#4C5B50]">Resident Contact</dt>
-                        <dd className="mt-0.5 font-mono text-[#17241B]">
+                        <dt className="text-[#435C56]">Resident Contact</dt>
+                        <dd className="mt-0.5 font-mono text-[#132A23]">
                           {selectedRequest.contactInfo ?? 'Not provided'}
                         </dd>
                       </div>
@@ -665,10 +817,10 @@ export function OrganisationWorkspace({
 
                   <form
                     onSubmit={(e) => void handleVerifySubmit(e)}
-                    className="space-y-3 border-t border-[#17241B]/10 pt-4"
+                    className="space-y-3 border-t border-[#132A23]/10 pt-4"
                   >
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[#17241B]">
-                      <ClipboardCheck className="h-4 w-4 text-[#24402E]" aria-hidden="true" />
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#132A23]">
+                      <ClipboardCheck className="h-4 w-4 text-[#0D5E4A]" aria-hidden="true" />
                       <span>Record Verification Decision</span>
                     </div>
 
@@ -676,7 +828,7 @@ export function OrganisationWorkspace({
                       aria-label="Verification outcome"
                       value={verifyOutcome}
                       onChange={(e) => setVerifyOutcome(e.target.value as VerificationOutcome)}
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
                     >
                       {VerificationOutcomeSchema.options.map((opt) => (
                         <option key={opt} value={opt}>
@@ -685,7 +837,9 @@ export function OrganisationWorkspace({
                       ))}
                     </select>
 
-                    <textarea
+                    <WinterSceneTextarea
+                      initialScene="random"
+                      compactScene
                       rows={2}
                       required
                       minLength={3}
@@ -693,7 +847,7 @@ export function OrganisationWorkspace({
                       value={verifyNotes}
                       onChange={(e) => setVerifyNotes(e.target.value)}
                       placeholder="Assessment notes (3+ characters)…"
-                      className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full rounded-2xl p-3 text-sm text-[#132A23]"
                     />
 
                     <input
@@ -702,24 +856,83 @@ export function OrganisationWorkspace({
                       value={verifyReason}
                       onChange={(e) => setVerifyReason(e.target.value)}
                       placeholder="Audit reason (optional)"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
                     />
 
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#24402E] px-4 py-2 text-xs font-medium text-white cursor-pointer hover:bg-[#1B3123] disabled:opacity-60"
+                      className="ws-cta-emerald inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
                     >
                       <span>Save Verification Outcome</span>
                     </button>
                   </form>
 
+                  {isPlatformAdmin ? (
+                    <form
+                      onSubmit={(e) => void handleAssignOrganisation(e)}
+                      className="space-y-3 border-t border-[#132A23]/10 pt-4"
+                    >
+                      <div className="flex items-center gap-2 text-sm font-semibold text-[#132A23]">
+                        <Building2 className="h-4 w-4 text-[#0D5E4A]" aria-hidden="true" />
+                        <span>Assign to Approved Organisation</span>
+                      </div>
+
+                      {organisationsError ? (
+                        <p role="alert" className="text-xs font-medium text-[#991B1B]">
+                          {organisationsError}
+                        </p>
+                      ) : null}
+
+                      <select
+                        aria-label="Approved partner organisation"
+                        required
+                        value={selectedOrganisationId}
+                        onChange={(e) => setSelectedOrganisationId(e.target.value)}
+                        disabled={
+                          actionBusy || loadingOrganisations || approvedOrganisations.length === 0
+                        }
+                        className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23] disabled:opacity-60"
+                      >
+                        <option value="">
+                          {loadingOrganisations
+                            ? 'Loading approved organisations…'
+                            : approvedOrganisations.length === 0
+                              ? 'No approved organisations available'
+                              : 'Select an approved organisation…'}
+                        </option>
+                        {approvedOrganisations.map((org) => (
+                          <option key={org.id} value={org.id}>
+                            {org.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="text"
+                        maxLength={500}
+                        value={orgAssignmentNotes}
+                        onChange={(e) => setOrgAssignmentNotes(e.target.value)}
+                        placeholder="Assignment notes (optional)"
+                        className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
+                      />
+
+                      <button
+                        type="submit"
+                        disabled={actionBusy || loadingOrganisations || !selectedOrganisationId}
+                        className="ws-cta-emerald inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+                      >
+                        <span>Assign Organisation</span>
+                      </button>
+                    </form>
+                  ) : null}
+
                   <form
                     onSubmit={(e) => void handleAssignResponder(e)}
-                    className="space-y-3 border-t border-[#17241B]/10 pt-4"
+                    className="space-y-3 border-t border-[#132A23]/10 pt-4"
                   >
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[#17241B]">
-                      <UserPlus className="h-4 w-4 text-[#24402E]" aria-hidden="true" />
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#132A23]">
+                      <UserPlus className="h-4 w-4 text-[#0D5E4A]" aria-hidden="true" />
                       <span>Assign Responder by Profile UUID</span>
                     </div>
 
@@ -729,7 +942,7 @@ export function OrganisationWorkspace({
                       value={responderIdInput}
                       onChange={(e) => setResponderIdInput(e.target.value)}
                       placeholder="Responder Profile UUID"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 font-mono text-xs text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 font-mono text-xs text-[#132A23]"
                     />
 
                     <input
@@ -738,13 +951,13 @@ export function OrganisationWorkspace({
                       value={assignmentNotes}
                       onChange={(e) => setAssignmentNotes(e.target.value)}
                       placeholder="Dispatch notes (optional)"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
                     />
 
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-[#17241B] cursor-pointer disabled:opacity-60"
+                      className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#132A23] cursor-pointer disabled:opacity-60"
                     >
                       <span>Assign Responder</span>
                     </button>
@@ -752,9 +965,9 @@ export function OrganisationWorkspace({
 
                   <form
                     onSubmit={(e) => void handleUpdateAssistance(e)}
-                    className="space-y-3 border-t border-[#17241B]/10 pt-4"
+                    className="space-y-3 border-t border-[#132A23]/10 pt-4"
                   >
-                    <div className="text-sm font-semibold text-[#17241B]">
+                    <div className="text-sm font-semibold text-[#132A23]">
                       Update Assistance Progress
                     </div>
 
@@ -762,7 +975,7 @@ export function OrganisationWorkspace({
                       aria-label="Assistance progress status"
                       value={assistanceStatusInput}
                       onChange={(e) => setAssistanceStatusInput(e.target.value as AssistanceStatus)}
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
                     >
                       {AssistanceStatusSchema.options.map((opt) => (
                         <option key={opt} value={opt}>
@@ -779,37 +992,47 @@ export function OrganisationWorkspace({
                       value={assistanceReason}
                       onChange={(e) => setAssistanceReason(e.target.value)}
                       placeholder="Reason for status transition (3+ chars)…"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
+                      className="ws-input-glass w-full min-h-[40px] rounded-full px-3.5 py-2 text-sm text-[#132A23]"
                     />
 
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium text-[#17241B] cursor-pointer disabled:opacity-60"
+                      className="ws-glass-btn inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-[#132A23] cursor-pointer disabled:opacity-60"
                     >
                       <span>Update Assistance State</span>
                     </button>
                   </form>
 
-                  <div className="border-t border-[#17241B]/10 pt-4">
-                    <p className="text-xs font-medium text-[#4C5B50]">Current Assignments</p>
+                  <div className="border-t border-[#132A23]/10 pt-4">
+                    <p className="text-xs font-medium text-[#435C56]">Current Assignments</p>
                     {(selectedRequest.assignments ?? []).length === 0 ? (
-                      <p className="mt-1.5 text-xs text-[#4C5B50]">No assignments yet.</p>
+                      <p className="mt-1.5 text-xs text-[#435C56]">No assignments yet.</p>
                     ) : (
                       <ul className="mt-2 space-y-2 text-xs">
-                        {(selectedRequest.assignments ?? []).map((a) => (
-                          <li
-                            key={a.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F8F9F6] px-3 py-2"
-                          >
-                            <span className="font-mono text-[#17241B]">
-                              {a.responderId ? `Responder ${a.responderId.slice(0, 8)}…` : 'Org Pool'}
-                            </span>
-                            <span className={`font-medium ${getSemanticToneClass(a.assignmentStatus)}`}>
-                              {ASSIGNMENT_LABELS[a.assignmentStatus]}
-                            </span>
-                          </li>
-                        ))}
+                        {(selectedRequest.assignments ?? []).map((a) => {
+                          const orgMatch = a.organisationId
+                            ? organisations.find((org) => org.id === a.organisationId)
+                            : undefined;
+                          const label = a.responderId
+                            ? `Responder ${a.responderId.slice(0, 8)}…`
+                            : orgMatch
+                              ? orgMatch.name
+                              : a.organisationId
+                                ? `Organisation ${a.organisationId.slice(0, 8)}…`
+                                : 'Org Pool';
+                          return (
+                            <li
+                              key={a.id}
+                              className="ws-input-glass flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2"
+                            >
+                              <span className="font-mono text-[#132A23]">{label}</span>
+                              <span className={`font-semibold ${getSemanticToneClass(a.assignmentStatus)}`}>
+                                {ASSIGNMENT_LABELS[a.assignmentStatus]}
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -821,18 +1044,18 @@ export function OrganisationWorkspace({
       ) : null}
 
       {section === 'team' && isApprovedOrganisationActor ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <Users className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
+            <Users className="h-5 w-5 text-[#0D5E4A]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">Responder Roster</h2>
-              <p className="text-sm text-[#4C5B50]">
+              <h2 className="text-lg font-semibold text-[#132A23]">Responder Roster</h2>
+              <p className="text-sm text-[#435C56]">
                 Active responders referenced on assigned incidents.
               </p>
             </div>
           </div>
 
-          <div className="border-t border-[#17241B]/10 pt-4">
+          <div className="border-t border-[#132A23]/10 pt-4">
             {(() => {
               const responderIds = Array.from(
                 new Set(
@@ -846,7 +1069,7 @@ export function OrganisationWorkspace({
 
               if (responderIds.length === 0) {
                 return (
-                  <p className="text-sm text-[#4C5B50]">
+                  <p className="text-sm text-[#435C56]">
                     No individual responder UUIDs are currently assigned on listed requests.
                   </p>
                 );
@@ -857,10 +1080,10 @@ export function OrganisationWorkspace({
                   {responderIds.map((id) => (
                     <li
                       key={id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9F6] px-4 py-2.5 font-mono text-xs text-[#17241B]"
+                      className="ws-input-glass flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-2.5 font-mono text-xs text-[#132A23]"
                     >
                       <span className="break-all">{id}</span>
-                      <span className="text-[#4C5B50]">Active Responder UUID</span>
+                      <span className="text-[#435C56]">Active Responder UUID</span>
                     </li>
                   ))}
                 </ul>
@@ -871,12 +1094,14 @@ export function OrganisationWorkspace({
       ) : null}
 
       {section === 'history' && isApprovedOrganisationActor ? (
-        <section className="ws-surface rounded-2xl p-6 space-y-5">
+        <section className="ws-glass-card rounded-[24px] p-6 space-y-5">
           <div className="flex items-center gap-3">
-            <History className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
+            <History className="h-5 w-5 text-[#0D5E4A]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">Audit &amp; Verification History</h2>
-              <p className="text-sm text-[#4C5B50]">
+              <h2 className="text-lg font-semibold text-[#132A23]">
+                Audit &amp; Verification History
+              </h2>
+              <p className="text-sm text-[#435C56]">
                 Verification records captured from assigned incidents.
               </p>
             </div>
@@ -893,28 +1118,28 @@ export function OrganisationWorkspace({
 
             if (records.length === 0) {
               return (
-                <p className="border-t border-[#17241B]/10 pt-4 text-sm text-[#4C5B50]">
+                <p className="border-t border-[#132A23]/10 pt-4 text-sm text-[#435C56]">
                   No verification records have been logged on assigned requests yet.
                 </p>
               );
             }
 
             return (
-              <div className="divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">
+              <div className="divide-y divide-[#132A23]/10 border-t border-[#132A23]/10">
                 {records.map((rec) => (
                   <div key={rec.id} className="py-4 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-[#17241B]">
+                      <span className="font-semibold text-[#132A23]">
                         {CATEGORY_LABELS[rec.category]} · {rec.location}
                       </span>
-                      <span className="font-mono text-xs text-[#4C5B50]">
+                      <span className="font-mono text-xs text-[#435C56]">
                         {formatTimestamp(rec.createdAt)}
                       </span>
                     </div>
                     <p className={`mt-1 text-xs font-semibold ${getSemanticToneClass(rec.outcome)}`}>
                       {VERIFICATION_OUTCOME_LABELS[rec.outcome]}
                     </p>
-                    <p className="mt-1 text-sm text-[#4C5B50]">{rec.notes}</p>
+                    <p className="mt-1 text-sm text-[#435C56]">{rec.notes}</p>
                   </div>
                 ))}
               </div>

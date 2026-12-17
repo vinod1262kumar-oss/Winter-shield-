@@ -27,6 +27,20 @@ export function createAdminRouter(
   router.use(requireAuth);
   router.use(adminLimiter);
 
+  router.get('/organisations', async (req, res, next) => {
+    try {
+      const result = await service.listOrganisations(req.actor!);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        success: true,
+        data: result,
+        requestId: req.requestId,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.patch(
     '/organisations/:id/approval',
     validateRequest({ params: UuidParamSchema, body: UpdateOrganisationApprovalSchema }),

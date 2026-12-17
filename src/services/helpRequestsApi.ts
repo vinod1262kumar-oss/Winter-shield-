@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  ActorProfileSchema,
+  AdminOrganisationSummarySchema,
   ApiErrorResponseSchema,
   AssignHelpRequestSchema,
   CreateHelpRequestSchema,
@@ -8,6 +10,8 @@ import {
   UpdateAssistanceProgressSchema,
   VerifyHelpRequestSchema,
   createApiSuccessSchema,
+  type ActorProfileView,
+  type AdminOrganisationSummary,
   type AssignHelpRequestInput,
   type CreateHelpRequestInput,
   type HelpRequestView,
@@ -37,6 +41,10 @@ export type ApiResult<T> = ApiSuccessResult<T> | ApiFailureResult;
 
 export type FetchImpl = typeof fetch;
 
+const ActorProfileSuccessSchema = createApiSuccessSchema(ActorProfileSchema);
+const AdminOrganisationsSuccessSchema = createApiSuccessSchema(
+  z.array(AdminOrganisationSummarySchema),
+);
 const HelpRequestSuccessSchema = createApiSuccessSchema(HelpRequestViewSchema);
 const HelpRequestListSuccessSchema = createApiSuccessSchema(z.array(HelpRequestViewSchema));
 const HelpRequestHistorySuccessSchema = createApiSuccessSchema(
@@ -140,6 +148,33 @@ async function requestProtectedJson<T>(
       requestId: null,
     };
   }
+}
+
+export async function getMe(
+  accessToken: string,
+  options?: { signal?: AbortSignal; fetchImpl?: FetchImpl },
+): Promise<ApiResult<ActorProfileView>> {
+  return requestProtectedJson('/api/v1/me', accessToken, ActorProfileSuccessSchema, {
+    method: 'GET',
+    signal: options?.signal,
+    fetchImpl: options?.fetchImpl,
+  });
+}
+
+export async function listAdminOrganisations(
+  accessToken: string,
+  options?: { signal?: AbortSignal; fetchImpl?: FetchImpl },
+): Promise<ApiResult<AdminOrganisationSummary[]>> {
+  return requestProtectedJson(
+    '/api/v1/admin/organisations',
+    accessToken,
+    AdminOrganisationsSuccessSchema,
+    {
+      method: 'GET',
+      signal: options?.signal,
+      fetchImpl: options?.fetchImpl,
+    },
+  );
 }
 
 export async function listHelpRequests(

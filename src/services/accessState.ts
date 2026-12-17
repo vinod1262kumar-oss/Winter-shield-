@@ -1,5 +1,5 @@
-import type { HelpRequestView } from '../../shared/schemas.ts';
-import type { ApiResult } from './helpRequestsApi.ts';
+import type { ActorProfileView, HelpRequestView } from '../../shared/schemas.ts';
+import type { ApiFailureResult, ApiResult } from './helpRequestsApi.ts';
 
 export type ServerAccessStatus =
   | 'idle'
@@ -22,6 +22,7 @@ export type VerifiedProjectionCapability =
 export interface ServerAccessEvaluation {
   status: ServerAccessStatus;
   capability: VerifiedProjectionCapability;
+  actor: ActorProfileView | null;
   canAccessOperationalDashboards: boolean;
   canSubmitHelpRequest: boolean;
   canAccessOrganisationDashboard: boolean;
@@ -57,95 +58,228 @@ export function inferProjectionCapability(
   return 'resident_projection';
 }
 
+function evaluateFailureResult(
+  failure: ApiFailureResult,
+  actor: ActorProfileView | null = null,
+): ServerAccessEvaluation {
+  switch (failure.code) {
+    case 'AUTH_PROVIDER_UNCONFIGURED':
+      return {
+        status: 'auth_provider_unconfigured',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message:
+          'The WinterShield API server does not yet have Supabase JWT verification configured.',
+      };
+    case 'DATABASE_ERROR':
+    case 'DATABASE_UNAVAILABLE':
+      return {
+        status: 'database_unavailable',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message: failure.message,
+      };
+    case 'UNAUTHENTICATED':
+    case 'INVALID_TOKEN':
+      return {
+        status: 'session_expired',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message: 'Your authentication session is invalid or expired. Please sign in with Google again.',
+      };
+    case 'IDENTITY_NOT_FOUND':
+      return {
+        status: 'identity_not_found',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message:
+          'Your Google sign-in succeeded, but no provisioned WinterShield profile exists for this account yet. Elevated dashboards remain locked until authorised provisioning is completed.',
+      };
+    case 'ACCOUNT_INACTIVE':
+      return {
+        status: 'account_inactive',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message:
+          'Your WinterShield profile is currently pending approval or inactive. Operational dashboards remain locked until an administrator activates your account.',
+      };
+    case 'ORGANISATION_NOT_APPROVED':
+    case 'ORGANISATION_MEMBERSHIP_REQUIRED':
+      return {
+        status: 'organisation_not_approved',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message:
+          'Your organisation is awaiting authorised approval or is not currently approved. Organisation and responder dashboards remain locked.',
+      };
+    default:
+      return {
+        status: 'error',
+        capability: 'unverified_empty',
+        actor,
+        canAccessOperationalDashboards: false,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: failure.code,
+        message: failure.message,
+      };
+  }
+}
+
+export function evaluateServerAccessFromMeAndList(
+  meResult: ApiResult<ActorProfileView>,
+  listResult?: ApiResult<HelpRequestView[]>,
+): ServerAccessEvaluation {
+  if (!meResult.ok) {
+    return evaluateFailureResult(meResult, null);
+  }
+
+  const actor = meResult.data;
+
+  if (actor.accountStatus !== 'ACTIVE') {
+    return {
+      status: 'account_inactive',
+      capability: 'unverified_empty',
+      actor,
+      canAccessOperationalDashboards: false,
+      canSubmitHelpRequest: false,
+      canAccessOrganisationDashboard: false,
+      canAccessVolunteerDashboard: false,
+      errorCode: 'ACCOUNT_INACTIVE',
+      message:
+        'Your WinterShield profile is currently pending approval or inactive. Operational dashboards remain locked until an administrator activates your account.',
+    };
+  }
+
+  if (
+    actor.role === 'ORG_ADMIN' &&
+    (!actor.organisationId || actor.organisationApprovalStatus !== 'APPROVED')
+  ) {
+    return {
+      status: 'organisation_not_approved',
+      capability: 'unverified_empty',
+      actor,
+      canAccessOperationalDashboards: false,
+      canSubmitHelpRequest: false,
+      canAccessOrganisationDashboard: false,
+      canAccessVolunteerDashboard: false,
+      errorCode: actor.organisationId ? 'ORGANISATION_NOT_APPROVED' : 'ORGANISATION_MEMBERSHIP_REQUIRED',
+      message:
+        'Your organisation is awaiting authorised approval or is not currently approved. Organisation and responder dashboards remain locked.',
+    };
+  }
+
+  if (
+    actor.role === 'RESPONDER' &&
+    actor.organisationId &&
+    actor.organisationApprovalStatus !== 'APPROVED'
+  ) {
+    return {
+      status: 'organisation_not_approved',
+      capability: 'unverified_empty',
+      actor,
+      canAccessOperationalDashboards: false,
+      canSubmitHelpRequest: false,
+      canAccessOrganisationDashboard: false,
+      canAccessVolunteerDashboard: false,
+      errorCode: 'ORGANISATION_NOT_APPROVED',
+      message:
+        'Your organisation is awaiting authorised approval or is not currently approved. Organisation and responder dashboards remain locked.',
+    };
+  }
+
+  if (listResult && !listResult.ok) {
+    return evaluateFailureResult(listResult, actor);
+  }
+
+  switch (actor.role) {
+    case 'PLATFORM_ADMIN':
+      return {
+        status: 'active_verified',
+        capability: 'admin_or_org_admin_projection',
+        actor,
+        canAccessOperationalDashboards: true,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: true,
+        canAccessVolunteerDashboard: true,
+        errorCode: null,
+        message: 'Verified active platform administrator session.',
+      };
+    case 'ORG_ADMIN':
+      return {
+        status: 'active_verified',
+        capability: 'admin_or_org_admin_projection',
+        actor,
+        canAccessOperationalDashboards: true,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: true,
+        canAccessVolunteerDashboard: true,
+        errorCode: null,
+        message: 'Verified active organisation coordination session.',
+      };
+    case 'RESPONDER':
+      return {
+        status: 'active_verified',
+        capability: 'responder_projection',
+        actor,
+        canAccessOperationalDashboards: true,
+        canSubmitHelpRequest: false,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: true,
+        errorCode: null,
+        message: 'Verified active volunteer / responder session.',
+      };
+    case 'RESIDENT':
+      return {
+        status: 'active_verified',
+        capability: 'resident_projection',
+        actor,
+        canAccessOperationalDashboards: true,
+        canSubmitHelpRequest: true,
+        canAccessOrganisationDashboard: false,
+        canAccessVolunteerDashboard: false,
+        errorCode: null,
+        message: 'Verified active resident session.',
+      };
+  }
+}
+
 export function evaluateServerAccessFromListResult(
   result: ApiResult<HelpRequestView[]>,
 ): ServerAccessEvaluation {
   if (!result.ok) {
-    switch (result.code) {
-      case 'AUTH_PROVIDER_UNCONFIGURED':
-        return {
-          status: 'auth_provider_unconfigured',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message:
-            'The WinterShield API server does not yet have Supabase JWT verification configured.',
-        };
-      case 'DATABASE_ERROR':
-      case 'DATABASE_UNAVAILABLE':
-        return {
-          status: 'database_unavailable',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message: result.message,
-        };
-      case 'UNAUTHENTICATED':
-      case 'INVALID_TOKEN':
-        return {
-          status: 'session_expired',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message: 'Your authentication session is invalid or expired. Please sign in with Google again.',
-        };
-      case 'IDENTITY_NOT_FOUND':
-        return {
-          status: 'identity_not_found',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message:
-            'Your Google sign-in succeeded, but no provisioned WinterShield profile exists for this account yet. Elevated dashboards remain locked until authorised provisioning is completed.',
-        };
-      case 'ACCOUNT_INACTIVE':
-        return {
-          status: 'account_inactive',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message:
-            'Your WinterShield profile is currently pending approval or inactive. Operational dashboards remain locked until an administrator activates your account.',
-        };
-      case 'ORGANISATION_NOT_APPROVED':
-        return {
-          status: 'organisation_not_approved',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message:
-            'Your organisation is awaiting authorised approval or is not currently approved. Organisation and responder dashboards remain locked.',
-        };
-      default:
-        return {
-          status: 'error',
-          capability: 'unverified_empty',
-          canAccessOperationalDashboards: false,
-          canSubmitHelpRequest: false,
-          canAccessOrganisationDashboard: false,
-          canAccessVolunteerDashboard: false,
-          errorCode: result.code,
-          message: result.message,
-        };
-    }
+    return evaluateFailureResult(result, null);
   }
 
   const capability = inferProjectionCapability(result.data);
@@ -153,9 +287,8 @@ export function evaluateServerAccessFromListResult(
   return {
     status: 'active_verified',
     capability,
+    actor: null,
     canAccessOperationalDashboards: true,
-    // Backend POST /api/v1/help-requests enforces RESIDENT-only creation server-side.
-    // When projection confirms staff-only view, keep resident submission locked on UI too.
     canSubmitHelpRequest:
       capability === 'resident_projection' || capability === 'unverified_empty',
     canAccessOrganisationDashboard: capability === 'admin_or_org_admin_projection',
@@ -169,7 +302,7 @@ export function evaluateServerAccessFromListResult(
           ? 'Verified active volunteer / responder session.'
           : capability === 'resident_projection'
             ? 'Verified active resident session.'
-            : 'Active session verified by the backend; zero requests are currently returned, and GET /api/v1/me is not exposed on the backend to inspect exact profile role metadata.',
+            : 'Active session verified by the backend with zero returned requests.',
   };
 }
 

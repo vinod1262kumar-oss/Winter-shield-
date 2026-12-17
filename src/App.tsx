@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { Cookie } from 'lucide-react';
+import type { HealthData, ReadinessData } from '../shared/index.ts';
 import { EMERGENCY_NON_DISPATCH_NOTICE, type HelpRequestView } from '../shared/schemas.ts';
 import { AuthGateBanner } from './components/AuthGateBanner.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
-import { TopNav, type WorkspaceTab } from './components/TopNav.tsx';
+import { PageTransition, WinterMotionRoot } from './components/MotionPrimitives.tsx';
+import { TopNav, type ResidentSubview, type WorkspaceTab } from './components/TopNav.tsx';
+import { WinterBackdrop } from './components/WinterBackdrop.tsx';
 import { LoginWorkspace } from './components/workspaces/LoginWorkspace.tsx';
 import { OrganisationWorkspace } from './components/workspaces/OrganisationWorkspace.tsx';
 import { OverviewWorkspace } from './components/workspaces/OverviewWorkspace.tsx';
@@ -14,7 +17,7 @@ import { RoleOnboardingWorkspace } from './components/workspaces/RoleOnboardingW
 import { SystemStatusWorkspace } from './components/workspaces/SystemStatusWorkspace.tsx';
 import { VolunteerWorkspace } from './components/workspaces/VolunteerWorkspace.tsx';
 import {
-  evaluateServerAccessFromListResult,
+  evaluateServerAccessFromMeAndList,
   selectOrganisationVisibleRequests,
   selectResidentVisibleRequests,
   selectVolunteerVisibleRequests,
@@ -30,7 +33,12 @@ import {
   type CookieConsentPreferences,
   type RememberedPersonProfile,
 } from './services/cookieConsent.ts';
-import { listHelpRequests } from './services/helpRequestsApi.ts';
+import { getMe, listHelpRequests } from './services/helpRequestsApi.ts';
+import {
+  fetchHealthStatus,
+  fetchReadinessStatus,
+  type EndpointCheckResult,
+} from './services/statusApi.ts';
 import {
   defaultSupabaseAuthAdapter,
   isSessionExpired,
@@ -41,6 +49,7 @@ import {
 const IDLE_ACCESS: ServerAccessEvaluation = {
   status: 'idle',
   capability: 'unverified_empty',
+  actor: null,
   canAccessOperationalDashboards: false,
   canSubmitHelpRequest: false,
   canAccessOrganisationDashboard: false,
@@ -57,7 +66,7 @@ function resolveInitialTab(): WorkspaceTab {
   if (pathname === '/login') {
     return 'login';
   }
-  if (pathname === '/profiles' || pathname === '/profile') {
+  if (pathname === '/profiles' || pathname === '/profile' || pathname === '/settings') {
     return 'profiles';
   }
   if (pathname === '/who-are-you' || pathname === '/role' || pathname === '/role-setup') {
@@ -116,6 +125,7 @@ function buildSessionState(
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(resolveInitialTab);
+  const [residentSubview, setResidentSubview] = useState<ResidentSubview>('new-request');
   const [authBusy, setAuthBusy] = useState(false);
 
   const [cookieConsent, setCookieConsent] = useState<CookieConsentPreferences | null>(() =>
@@ -139,6 +149,42 @@ export default function App() {
   const [accessState, setAccessState] = useState<ServerAccessEvaluation>(IDLE_ACCESS);
   const [requests, setRequests] = useState<HelpRequestView[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
+
+  // Live backend health & database readiness state shared honestly across Home and System Status
+  const [loadingSystemStatus, setLoadingSystemStatus] = useState(true);
+  const [healthResult, setHealthResult] = useState<EndpointCheckResult<HealthData> | null>(null);
+  const [readyResult, setReadyResult] = useState<EndpointCheckResult<ReadinessData> | null>(null);
+  const [lastStatusCheckAt, setLastStatusCheckAt] = useState<string | null>(null);
+
+  const refreshSystemStatus = useCallback(async (signal?: AbortSignal) => {
+    setLoadingSystemStatus(true);
+    try {
+      const [health, ready] = await Promise.all([
+        fetchHealthStatus(signal),
+        fetchReadinessStatus(signal),
+      ]);
+      if (signal?.aborted) {
+        return;
+      }
+      setHealthResult(health);
+      setReadyResult(ready);
+      setLastStatusCheckAt(new Date().toISOString());
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoadingSystemStatus(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshSystemStatus(controller.signal);
+    return () => controller.abort();
+  }, [refreshSystemStatus]);
 
   const handleAcceptAllCookies = useCallback(() => {
     const nextConsent = writeCookieConsent({
@@ -210,13 +256,36 @@ export default function App() {
       setLoadingRequests(true);
       setAccessState((prev) => ({ ...prev, status: 'checking' }));
       try {
-        const result = await listHelpRequests(accessToken, undefined, { signal });
+        const meResult = await getMe(accessToken, { signal });
         if (signal?.aborted) {
           return;
         }
-        const evaluation = evaluateServerAccessFromListResult(result);
-        setAccessState(evaluation);
-        setRequests(result.ok ? result.data : []);
+        if (!meResult.ok) {
+          setAccessState(evaluateServerAccessFromMeAndList(meResult));
+          setRequests([]);
+          return;
+        }
+
+        const actor = meResult.data;
+        const blockedOrgActor =
+          (actor.role === 'ORG_ADMIN' &&
+            (!actor.organisationId || actor.organisationApprovalStatus !== 'APPROVED')) ||
+          (actor.role === 'RESPONDER' &&
+            Boolean(actor.organisationId) &&
+            actor.organisationApprovalStatus !== 'APPROVED');
+
+        if (blockedOrgActor) {
+          setAccessState(evaluateServerAccessFromMeAndList(meResult));
+          setRequests([]);
+          return;
+        }
+
+        const listResult = await listHelpRequests(accessToken, undefined, { signal });
+        if (signal?.aborted) {
+          return;
+        }
+        setAccessState(evaluateServerAccessFromMeAndList(meResult, listResult));
+        setRequests(listResult.ok ? listResult.data : []);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
@@ -330,6 +399,11 @@ export default function App() {
     }
   }, [authState.status, authState.accessToken, refreshServerAccessAndRequests]);
 
+  const handleOpenResidentSubview = useCallback((subview: ResidentSubview) => {
+    setResidentSubview(subview);
+    setActiveTab('resident');
+  }, []);
+
   const residentRequests = useMemo(
     () => selectResidentVisibleRequests(requests, accessState),
     [requests, accessState],
@@ -345,166 +419,201 @@ export default function App() {
     [requests, accessState],
   );
 
+  const activeRequestsCount = useMemo(
+    () => requests.filter((r) => r.assistanceStatus !== 'RESOLVED').length,
+    [requests],
+  );
+
   const showAuthBanner =
     activeTab !== 'login' &&
     activeTab !== 'role-setup' &&
     activeTab !== 'profiles' &&
-    (activeTab === 'resident' ||
+    activeTab !== 'overview' &&
+    ((activeTab === 'resident' && residentSubview !== 'messages') ||
       activeTab === 'organisation' ||
       activeTab === 'volunteer' ||
       Boolean(authState.errorMessage));
 
+  const transitionKey = activeTab === 'resident' ? `resident:${residentSubview}` : activeTab;
+
   return (
-    <div className="ws-canvas min-h-screen flex flex-col text-[#17241B]">
-      <TopNav
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        authState={authState}
-        accessState={accessState}
-        authBusy={authBusy}
-        onSignIn={() => void handleSignIn()}
-        onSignOut={() => void handleSignOut()}
-      />
+    <WinterMotionRoot>
+      <div className="relative min-h-screen flex flex-col text-[#132A23]">
+        <WinterBackdrop />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {showAuthBanner ? (
-          <AuthGateBanner
+        <div className="relative z-10 flex min-h-screen flex-col">
+          <TopNav
+            activeTab={activeTab}
+            residentSubview={residentSubview}
+            onSelectTab={setActiveTab}
+            onOpenResidentSubview={handleOpenResidentSubview}
             authState={authState}
             accessState={accessState}
             authBusy={authBusy}
-            checkingAccess={loadingRequests}
-            onSignIn={() => void handleSignIn()}
-            onRefreshAccess={() => void handleManualRefresh()}
-          />
-        ) : null}
-
-        {activeTab === 'overview' ? (
-          <OverviewWorkspace
-            authState={authState}
-            accessState={accessState}
-            rememberedProfile={rememberedProfile}
-            authBusy={authBusy}
-            onSignIn={() => void handleSignIn()}
-            onRefreshAccess={() => void handleManualRefresh()}
-            onNavigateTab={setActiveTab}
-          />
-        ) : null}
-
-        {activeTab === 'role-setup' ? (
-          <RoleOnboardingWorkspace
-            authState={authState}
-            accessState={accessState}
-            consent={cookieConsent}
-            rememberedProfile={rememberedProfile}
-            onSaveProfile={handleSaveProfile}
-            onOpenCookieManager={() => setCookieManagerOpen(true)}
-            onNavigateTab={setActiveTab}
-          />
-        ) : null}
-
-        {activeTab === 'profiles' ? (
-          <ProfilesWorkspace
-            authState={authState}
-            accessState={accessState}
-            authBusy={authBusy}
-            checkingAccess={loadingRequests}
-            consent={cookieConsent}
-            rememberedProfile={rememberedProfile}
-            onSaveProfile={handleSaveProfile}
-            onForgetProfile={handleForgetProfile}
-            onOpenCookieManager={() => setCookieManagerOpen(true)}
-            onAcceptAllCookies={handleAcceptAllCookies}
-            onRejectOptionalCookies={handleRejectOptionalCookies}
+            activeRequestsCount={activeRequestsCount}
             onSignIn={() => void handleSignIn()}
             onSignOut={() => void handleSignOut()}
-            onRefreshAccess={() => void handleManualRefresh()}
-            onNavigateTab={setActiveTab}
           />
-        ) : null}
 
-        {activeTab === 'login' ? (
-          <LoginWorkspace
-            authState={authState}
-            accessState={accessState}
-            authBusy={authBusy}
-            checkingAccess={loadingRequests}
-            onSignIn={() => void handleSignIn()}
-            onSignOut={() => void handleSignOut()}
-            onRefreshAccess={() => void handleManualRefresh()}
-            onNavigateTab={setActiveTab}
-          />
-        ) : null}
+          <main className="mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 lg:pb-10">
+            {showAuthBanner ? (
+              <AuthGateBanner
+                authState={authState}
+                accessState={accessState}
+                authBusy={authBusy}
+                checkingAccess={loadingRequests}
+                onSignIn={() => void handleSignIn()}
+                onRefreshAccess={() => void handleManualRefresh()}
+              />
+            ) : null}
 
-        {activeTab === 'resident' ? (
-          <ResidentWorkspace
-            authState={authState}
-            accessState={accessState}
-            rememberedProfile={rememberedProfile}
-            requests={residentRequests}
-            loadingRequests={loadingRequests}
-            onRefreshRequests={handleManualRefresh}
-            onSessionExpired={handleSessionExpired}
-          />
-        ) : null}
+            <PageTransition routeKey={transitionKey} className="space-y-5">
+              {activeTab === 'overview' ? (
+                <OverviewWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  rememberedProfile={rememberedProfile}
+                  authBusy={authBusy}
+                  healthResult={healthResult}
+                  readyResult={readyResult}
+                  loadingStatus={loadingSystemStatus}
+                  onSignIn={() => void handleSignIn()}
+                  onRefreshAccess={() => void handleManualRefresh()}
+                  onNavigateTab={setActiveTab}
+                  onOpenResidentSubview={handleOpenResidentSubview}
+                />
+              ) : null}
 
-        {activeTab === 'organisation' ? (
-          <OrganisationWorkspace
-            authState={authState}
-            accessState={accessState}
-            requests={organisationRequests}
-            loadingRequests={loadingRequests}
-            onRefreshRequests={handleManualRefresh}
-            onSessionExpired={handleSessionExpired}
-          />
-        ) : null}
+              {activeTab === 'role-setup' ? (
+                <RoleOnboardingWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  consent={cookieConsent}
+                  rememberedProfile={rememberedProfile}
+                  onSaveProfile={handleSaveProfile}
+                  onOpenCookieManager={() => setCookieManagerOpen(true)}
+                  onNavigateTab={setActiveTab}
+                />
+              ) : null}
 
-        {activeTab === 'volunteer' ? (
-          <VolunteerWorkspace
-            authState={authState}
-            accessState={accessState}
-            requests={volunteerRequests}
-            loadingRequests={loadingRequests}
-            onRefreshRequests={handleManualRefresh}
-            onSessionExpired={handleSessionExpired}
-          />
-        ) : null}
+              {activeTab === 'profiles' ? (
+                <ProfilesWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  authBusy={authBusy}
+                  checkingAccess={loadingRequests}
+                  consent={cookieConsent}
+                  rememberedProfile={rememberedProfile}
+                  onSaveProfile={handleSaveProfile}
+                  onForgetProfile={handleForgetProfile}
+                  onOpenCookieManager={() => setCookieManagerOpen(true)}
+                  onAcceptAllCookies={handleAcceptAllCookies}
+                  onRejectOptionalCookies={handleRejectOptionalCookies}
+                  onSignIn={() => void handleSignIn()}
+                  onSignOut={() => void handleSignOut()}
+                  onRefreshAccess={() => void handleManualRefresh()}
+                  onNavigateTab={setActiveTab}
+                />
+              ) : null}
 
-        {activeTab === 'system' ? <SystemStatusWorkspace /> : null}
-      </main>
+              {activeTab === 'login' ? (
+                <LoginWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  authBusy={authBusy}
+                  checkingAccess={loadingRequests}
+                  onSignIn={() => void handleSignIn()}
+                  onSignOut={() => void handleSignOut()}
+                  onRefreshAccess={() => void handleManualRefresh()}
+                  onNavigateTab={setActiveTab}
+                />
+              ) : null}
 
-      <footer className="border-t border-[#17241B]/10 bg-[#F8F9F6]/80 px-4 py-5 text-xs text-[#4C5B50] sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="font-medium text-[#17241B]">WinterShield Emergency Coordination</p>
-            <button
-              type="button"
-              onClick={() => setCookieManagerOpen(true)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#17241B]/15 bg-white px-2.5 py-1 text-xs font-medium text-[#24402E] hover:bg-[#EEF1EC] cursor-pointer"
-            >
-              <Cookie className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cookie Settings</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('login')}
-              className="text-xs font-medium text-[#24402E] underline-offset-4 hover:underline cursor-pointer"
-            >
-              Sign-In Page
-            </button>
-          </div>
-          <p className="max-w-2xl leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
+              {activeTab === 'resident' ? (
+                <ResidentWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  rememberedProfile={rememberedProfile}
+                  requests={residentRequests}
+                  loadingRequests={loadingRequests}
+                  activeSubview={residentSubview}
+                  onChangeSubview={setResidentSubview}
+                  onBackHome={() => setActiveTab('overview')}
+                  onSignIn={() => void handleSignIn()}
+                  onRefreshRequests={handleManualRefresh}
+                  onSessionExpired={handleSessionExpired}
+                />
+              ) : null}
+
+              {activeTab === 'organisation' ? (
+                <OrganisationWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  requests={organisationRequests}
+                  loadingRequests={loadingRequests}
+                  onRefreshRequests={handleManualRefresh}
+                  onSessionExpired={handleSessionExpired}
+                />
+              ) : null}
+
+              {activeTab === 'volunteer' ? (
+                <VolunteerWorkspace
+                  authState={authState}
+                  accessState={accessState}
+                  requests={volunteerRequests}
+                  loadingRequests={loadingRequests}
+                  onRefreshRequests={handleManualRefresh}
+                  onSessionExpired={handleSessionExpired}
+                />
+              ) : null}
+
+              {activeTab === 'system' ? (
+                <SystemStatusWorkspace
+                  healthResult={healthResult}
+                  readyResult={readyResult}
+                  loading={loadingSystemStatus}
+                  lastCheckedAt={lastStatusCheckAt}
+                  onRefresh={() => void refreshSystemStatus()}
+                />
+              ) : null}
+            </PageTransition>
+          </main>
+
+          <footer className="border-t border-white/55 bg-[#E6F0F5]/75 backdrop-blur-md px-4 pt-5 pb-24 text-xs text-[#435C56] sm:px-6 lg:pb-6">
+            <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="font-semibold text-[#132A23]">WinterShield Emergency Coordination</p>
+                <button
+                  type="button"
+                  onClick={() => setCookieManagerOpen(true)}
+                  className="ws-glass-btn inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[#0D5E4A] cursor-pointer"
+                >
+                  <Cookie className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Cookie Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('login')}
+                  className="text-xs font-semibold text-[#0D5E4A] underline-offset-4 hover:underline cursor-pointer"
+                >
+                  Sign-In Page
+                </button>
+              </div>
+              <p className="max-w-2xl leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
+            </div>
+          </footer>
         </div>
-      </footer>
 
-      <CookieConsentBanner
-        consent={cookieConsent}
-        manageOpen={cookieManagerOpen}
-        onOpenManage={() => setCookieManagerOpen(true)}
-        onCloseManage={() => setCookieManagerOpen(false)}
-        onAcceptAll={handleAcceptAllCookies}
-        onRejectNonEssential={handleRejectOptionalCookies}
-        onSaveCustom={handleSaveCustomCookies}
-      />
-    </div>
+        <CookieConsentBanner
+          consent={cookieConsent}
+          manageOpen={cookieManagerOpen}
+          onOpenManage={() => setCookieManagerOpen(true)}
+          onCloseManage={() => setCookieManagerOpen(false)}
+          onAcceptAll={handleAcceptAllCookies}
+          onRejectNonEssential={handleRejectOptionalCookies}
+          onSaveCustom={handleSaveCustomCookies}
+        />
+      </div>
+    </WinterMotionRoot>
   );
 }
