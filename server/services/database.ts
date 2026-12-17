@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import pg from 'pg';
 import type { ReadinessDatabase } from '../../shared/schemas.ts';
 import type { EnvConfig } from '../config/env.ts';
+import { buildPgConnectionConfig } from '../config/postgresSsl.ts';
 import { logger } from './logger.ts';
 
 export interface DatabaseService {
@@ -10,6 +11,16 @@ export interface DatabaseService {
   checkReadiness(): Promise<ReadinessDatabase>;
   getClient(): PrismaClient | null;
   disconnect(): Promise<void>;
+}
+
+function extractSafeErrorCode(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' || typeof code === 'number') {
+      return String(code);
+    }
+  }
+  return undefined;
 }
 
 export function createDatabaseService(
@@ -25,17 +36,22 @@ export function createDatabaseService(
     }
 
     if (!prisma) {
+      const pgConfig = buildPgConnectionConfig(env.databaseUrl, process.env['SUPABASE_CA_CERT']);
       pool = new pg.Pool({
-        connectionString: env.databaseUrl,
+        connectionString: pgConfig.connectionString,
+        ...(pgConfig.ssl ? { ssl: pgConfig.ssl } : {}),
         max: 5,
-        connectionTimeoutMillis: 3000,
+        connectionTimeoutMillis: 15000,
         idleTimeoutMillis: 30000,
-        statement_timeout: 3000,
-        query_timeout: 3000,
+        statement_timeout: 15000,
+        query_timeout: 15000,
       });
 
       pool.on('error', (err) => {
-        logger.error('PostgreSQL pool idle client error', { error: err });
+        logger.error('PostgreSQL pool idle client error', {
+          error: err,
+          errorCode: extractSafeErrorCode(err),
+        });
       });
 
       const adapter = new PrismaPg(pool);
@@ -79,7 +95,10 @@ export function createDatabaseService(
           message: 'PostgreSQL connection verified.',
         };
       } catch (err) {
-        logger.warn('PostgreSQL readiness check failed', { error: err });
+        logger.warn('PostgreSQL readiness check failed', {
+          error: err,
+          errorCode: extractSafeErrorCode(err),
+        });
         return {
           configured: true,
           reachable: false,

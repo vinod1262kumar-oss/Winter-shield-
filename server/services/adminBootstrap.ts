@@ -4,6 +4,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import pg from 'pg';
 import type { AccountStatus, ProfileRole } from '../../shared/schemas.ts';
+import { buildPgConnectionConfig } from '../config/postgresSsl.ts';
 import {
   AdminBootstrapError,
   AuthSubjectSchema,
@@ -313,17 +314,15 @@ export async function runPlatformAdminBootstrapFromEnv(
     );
   }
 
+  const pgConfig = buildPgConnectionConfig(directUrl, process.env['SUPABASE_CA_CERT']);
   const pool = new pg.Pool({
-    connectionString: directUrl,
+    connectionString: pgConfig.connectionString,
     max: 2,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
     statement_timeout: 10000,
     query_timeout: 10000,
-    ssl: {
-      ca: process.env['SUPABASE_CA_CERT'],
-      rejectUnauthorized: true,
-    },
+    ...(pgConfig.ssl ? { ssl: pgConfig.ssl } : {}),
   });
 
   const adapter = new PrismaPg(pool);

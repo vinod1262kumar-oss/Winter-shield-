@@ -1,13 +1,16 @@
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { Cookie } from 'lucide-react';
 import { EMERGENCY_NON_DISPATCH_NOTICE, type HelpRequestView } from '../shared/schemas.ts';
 import { AuthGateBanner } from './components/AuthGateBanner.tsx';
+import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { TopNav, type WorkspaceTab } from './components/TopNav.tsx';
 import { LoginWorkspace } from './components/workspaces/LoginWorkspace.tsx';
 import { OrganisationWorkspace } from './components/workspaces/OrganisationWorkspace.tsx';
 import { OverviewWorkspace } from './components/workspaces/OverviewWorkspace.tsx';
+import { ProfilesWorkspace } from './components/workspaces/ProfilesWorkspace.tsx';
 import { ResidentWorkspace } from './components/workspaces/ResidentWorkspace.tsx';
+import { RoleOnboardingWorkspace } from './components/workspaces/RoleOnboardingWorkspace.tsx';
 import { SystemStatusWorkspace } from './components/workspaces/SystemStatusWorkspace.tsx';
 import { VolunteerWorkspace } from './components/workspaces/VolunteerWorkspace.tsx';
 import {
@@ -17,6 +20,16 @@ import {
   selectVolunteerVisibleRequests,
   type ServerAccessEvaluation,
 } from './services/accessState.ts';
+import {
+  clearRememberedProfileCookie,
+  EMPTY_REMEMBERED_PROFILE,
+  readCookieConsent,
+  readRememberedProfile,
+  writeCookieConsent,
+  writeRememberedProfile,
+  type CookieConsentPreferences,
+  type RememberedPersonProfile,
+} from './services/cookieConsent.ts';
 import { listHelpRequests } from './services/helpRequestsApi.ts';
 import {
   defaultSupabaseAuthAdapter,
@@ -35,6 +48,23 @@ const IDLE_ACCESS: ServerAccessEvaluation = {
   errorCode: null,
   message: 'Sign in with Google to verify your server-side profile access.',
 };
+
+function resolveInitialTab(): WorkspaceTab {
+  if (typeof window === 'undefined') {
+    return 'overview';
+  }
+  const pathname = window.location.pathname.toLowerCase();
+  if (pathname === '/login') {
+    return 'login';
+  }
+  if (pathname === '/profiles' || pathname === '/profile') {
+    return 'profiles';
+  }
+  if (pathname === '/who-are-you' || pathname === '/role' || pathname === '/role-setup') {
+    return 'role-setup';
+  }
+  return 'overview';
+}
 
 function buildSessionState(
   session: Session | null,
@@ -85,10 +115,16 @@ function buildSessionState(
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() =>
-    typeof window !== 'undefined' && window.location.pathname === '/login' ? 'login' : 'overview',
-  );
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(resolveInitialTab);
   const [authBusy, setAuthBusy] = useState(false);
+
+  const [cookieConsent, setCookieConsent] = useState<CookieConsentPreferences | null>(() =>
+    readCookieConsent(),
+  );
+  const [rememberedProfile, setRememberedProfile] = useState<RememberedPersonProfile>(
+    () => readRememberedProfile() ?? EMPTY_REMEMBERED_PROFILE,
+  );
+  const [cookieManagerOpen, setCookieManagerOpen] = useState(false);
 
   const initialConfig = useMemo(() => defaultSupabaseAuthAdapter.getConfig(), []);
   const [authState, setAuthState] = useState<AuthSessionState>(() => ({
@@ -103,6 +139,71 @@ export default function App() {
   const [accessState, setAccessState] = useState<ServerAccessEvaluation>(IDLE_ACCESS);
   const [requests, setRequests] = useState<HelpRequestView[]>([]);
   const [loadingRequests, setLoadingRequests] = useState(false);
+
+  const handleAcceptAllCookies = useCallback(() => {
+    const nextConsent = writeCookieConsent({
+      rememberProfile: true,
+      rememberRoleSelection: true,
+      rememberWorkspaceFilters: true,
+    });
+    setCookieConsent(nextConsent);
+    setRememberedProfile((prev) => writeRememberedProfile(prev, nextConsent) ?? prev);
+  }, []);
+
+  const handleRejectOptionalCookies = useCallback(() => {
+    const nextConsent = writeCookieConsent({
+      rememberProfile: false,
+      rememberRoleSelection: false,
+      rememberWorkspaceFilters: false,
+    });
+    setCookieConsent(nextConsent);
+    clearRememberedProfileCookie();
+    setRememberedProfile(EMPTY_REMEMBERED_PROFILE);
+  }, []);
+
+  const handleSaveCustomCookies = useCallback(
+    (prefs: {
+      rememberProfile: boolean;
+      rememberRoleSelection: boolean;
+      rememberWorkspaceFilters: boolean;
+    }) => {
+      const nextConsent = writeCookieConsent(prefs);
+      setCookieConsent(nextConsent);
+      if (!nextConsent.rememberProfile && !nextConsent.rememberRoleSelection) {
+        setRememberedProfile(EMPTY_REMEMBERED_PROFILE);
+      } else {
+        setRememberedProfile(
+          (prev) => writeRememberedProfile(prev, nextConsent) ?? EMPTY_REMEMBERED_PROFILE,
+        );
+      }
+    },
+    [],
+  );
+
+  const handleSaveProfile = useCallback(
+    (next: Partial<RememberedPersonProfile>) => {
+      setRememberedProfile((prev) => {
+        const merged: RememberedPersonProfile = {
+          role: next.role !== undefined ? next.role : prev.role,
+          displayName: next.displayName !== undefined ? next.displayName : prev.displayName,
+          approximateArea:
+            next.approximateArea !== undefined ? next.approximateArea : prev.approximateArea,
+          contactHint: next.contactHint !== undefined ? next.contactHint : prev.contactHint,
+          updatedAt: new Date().toISOString(),
+        };
+        if (cookieConsent && (cookieConsent.rememberProfile || cookieConsent.rememberRoleSelection)) {
+          return writeRememberedProfile(merged, cookieConsent) ?? merged;
+        }
+        return merged;
+      });
+    },
+    [cookieConsent],
+  );
+
+  const handleForgetProfile = useCallback(() => {
+    clearRememberedProfileCookie();
+    setRememberedProfile(EMPTY_REMEMBERED_PROFILE);
+  }, []);
 
   const refreshServerAccessAndRequests = useCallback(
     async (accessToken: string, signal?: AbortSignal) => {
@@ -191,8 +292,7 @@ export default function App() {
   const handleSignIn = useCallback(async () => {
     setAuthBusy(true);
     try {
-      const redirectTo =
-        typeof window !== 'undefined' ? window.location.origin : '';
+      const redirectTo = typeof window !== 'undefined' ? window.location.origin : '';
       const { errorMessage } = await defaultSupabaseAuthAdapter.signInWithGoogle(redirectTo);
       if (errorMessage) {
         setAuthState((prev) => ({ ...prev, errorMessage }));
@@ -247,6 +347,8 @@ export default function App() {
 
   const showAuthBanner =
     activeTab !== 'login' &&
+    activeTab !== 'role-setup' &&
+    activeTab !== 'profiles' &&
     (activeTab === 'resident' ||
       activeTab === 'organisation' ||
       activeTab === 'volunteer' ||
@@ -258,6 +360,7 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         authState={authState}
+        accessState={accessState}
         authBusy={authBusy}
         onSignIn={() => void handleSignIn()}
         onSignOut={() => void handleSignOut()}
@@ -279,8 +382,42 @@ export default function App() {
           <OverviewWorkspace
             authState={authState}
             accessState={accessState}
+            rememberedProfile={rememberedProfile}
             authBusy={authBusy}
             onSignIn={() => void handleSignIn()}
+            onRefreshAccess={() => void handleManualRefresh()}
+            onNavigateTab={setActiveTab}
+          />
+        ) : null}
+
+        {activeTab === 'role-setup' ? (
+          <RoleOnboardingWorkspace
+            authState={authState}
+            accessState={accessState}
+            consent={cookieConsent}
+            rememberedProfile={rememberedProfile}
+            onSaveProfile={handleSaveProfile}
+            onOpenCookieManager={() => setCookieManagerOpen(true)}
+            onNavigateTab={setActiveTab}
+          />
+        ) : null}
+
+        {activeTab === 'profiles' ? (
+          <ProfilesWorkspace
+            authState={authState}
+            accessState={accessState}
+            authBusy={authBusy}
+            checkingAccess={loadingRequests}
+            consent={cookieConsent}
+            rememberedProfile={rememberedProfile}
+            onSaveProfile={handleSaveProfile}
+            onForgetProfile={handleForgetProfile}
+            onOpenCookieManager={() => setCookieManagerOpen(true)}
+            onAcceptAllCookies={handleAcceptAllCookies}
+            onRejectOptionalCookies={handleRejectOptionalCookies}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
+            onRefreshAccess={() => void handleManualRefresh()}
             onNavigateTab={setActiveTab}
           />
         ) : null}
@@ -302,6 +439,7 @@ export default function App() {
           <ResidentWorkspace
             authState={authState}
             accessState={accessState}
+            rememberedProfile={rememberedProfile}
             requests={residentRequests}
             loadingRequests={loadingRequests}
             onRefreshRequests={handleManualRefresh}
@@ -335,11 +473,38 @@ export default function App() {
       </main>
 
       <footer className="border-t border-[#17241B]/10 bg-[#F8F9F6]/80 px-4 py-5 text-xs text-[#4C5B50] sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="font-medium text-[#17241B]">WinterShield Emergency Coordination</p>
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="font-medium text-[#17241B]">WinterShield Emergency Coordination</p>
+            <button
+              type="button"
+              onClick={() => setCookieManagerOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#17241B]/15 bg-white px-2.5 py-1 text-xs font-medium text-[#24402E] hover:bg-[#EEF1EC] cursor-pointer"
+            >
+              <Cookie className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cookie Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('login')}
+              className="text-xs font-medium text-[#24402E] underline-offset-4 hover:underline cursor-pointer"
+            >
+              Sign-In Page
+            </button>
+          </div>
           <p className="max-w-2xl leading-relaxed">{EMERGENCY_NON_DISPATCH_NOTICE}</p>
         </div>
       </footer>
+
+      <CookieConsentBanner
+        consent={cookieConsent}
+        manageOpen={cookieManagerOpen}
+        onOpenManage={() => setCookieManagerOpen(true)}
+        onCloseManage={() => setCookieManagerOpen(false)}
+        onAcceptAll={handleAcceptAllCookies}
+        onRejectNonEssential={handleRejectOptionalCookies}
+        onSaveCustom={handleSaveCustomCookies}
+      />
     </div>
   );
 }

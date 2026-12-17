@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { buildPgConnectionConfig } from '../config/postgresSsl.ts';
 import {
   AdminBootstrapError,
   normalizeAuthSubject,
@@ -153,14 +154,12 @@ export interface PreflightQueryExecutor {
 
 
 function createPgPreflightExecutor(directUrl: string): PreflightQueryExecutor {
+  const pgConfig = buildPgConnectionConfig(directUrl, process.env['SUPABASE_CA_CERT']);
   const client = new pg.Client({
-    connectionString: directUrl,
+    connectionString: pgConfig.connectionString,
     connectionTimeoutMillis: 5000,
     query_timeout: 5000,
-    ssl: {
-      ca: process.env['SUPABASE_CA_CERT'],
-      rejectUnauthorized: true,
-    },
+    ...(pgConfig.ssl ? { ssl: pgConfig.ssl } : {}),
   });
 
   let connected = false;

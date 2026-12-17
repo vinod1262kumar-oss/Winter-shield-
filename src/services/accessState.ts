@@ -74,6 +74,7 @@ export function evaluateServerAccessFromListResult(
           message:
             'The WinterShield API server does not yet have Supabase JWT verification configured.',
         };
+      case 'DATABASE_ERROR':
       case 'DATABASE_UNAVAILABLE':
         return {
           status: 'database_unavailable',

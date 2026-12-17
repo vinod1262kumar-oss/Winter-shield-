@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -27,6 +27,7 @@ import {
   type VerificationStatus,
 } from '../../../shared/schemas.ts';
 import type { ServerAccessEvaluation } from '../../services/accessState.ts';
+import type { RememberedPersonProfile } from '../../services/cookieConsent.ts';
 import {
   createHelpRequest,
   getHelpRequestById,
@@ -48,6 +49,7 @@ type ResidentSection = 'dashboard' | 'new-request' | 'my-requests' | 'profile' |
 interface ResidentWorkspaceProps {
   authState: AuthSessionState;
   accessState: ServerAccessEvaluation;
+  rememberedProfile?: RememberedPersonProfile;
   requests: HelpRequestView[];
   loadingRequests: boolean;
   onRefreshRequests: () => Promise<void>;
@@ -57,6 +59,7 @@ interface ResidentWorkspaceProps {
 export function ResidentWorkspace({
   authState,
   accessState,
+  rememberedProfile,
   requests,
   loadingRequests,
   onRefreshRequests,
@@ -70,13 +73,27 @@ export function ResidentWorkspace({
   const [category, setCategory] = useState<HelpRequestCategory>('HEATING_SHELTER');
   const [priority, setPriority] = useState<HelpRequestPriority>('MEDIUM');
   const [description, setDescription] = useState('');
-  const [approximateLocation, setApproximateLocation] = useState('');
+  const [approximateLocation, setApproximateLocation] = useState(
+    rememberedProfile?.approximateArea ?? '',
+  );
   const [locationConsent, setLocationConsent] = useState(false);
   const [geoStatus, setGeoStatus] = useState<string | null>(null);
-  const [contactInfo, setContactInfo] = useState('');
+  const [contactInfo, setContactInfo] = useState(rememberedProfile?.contactHint ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccessNotice, setSubmitSuccessNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!rememberedProfile) {
+      return;
+    }
+    if (rememberedProfile.approximateArea) {
+      setApproximateLocation((prev) => prev || rememberedProfile.approximateArea);
+    }
+    if (rememberedProfile.contactHint) {
+      setContactInfo((prev) => prev || rememberedProfile.contactHint);
+    }
+  }, [rememberedProfile]);
 
   // Selected request details + history
   const [selectedRequest, setSelectedRequest] = useState<HelpRequestView | null>(null);
@@ -116,7 +133,6 @@ export function ResidentWorkspace({
     setGeoStatus('Requesting approximate coordinates…');
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        // Round to ~1km precision so exact street coordinates are not shared automatically
         const roundedLat = position.coords.latitude.toFixed(2);
         const roundedLon = position.coords.longitude.toFixed(2);
         setApproximateLocation(`Approx. area (${roundedLat}, ${roundedLon})`);
@@ -247,17 +263,17 @@ export function ResidentWorkspace({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-[#17241B]">Resident Workspace</h1>
+          <h1 className="text-2xl font-semibold text-[#17241B]">Resident Support Workspace</h1>
           <p className="mt-1 text-sm text-[#4C5B50]">
-            Submit cold-weather support requests and track verified coordination progress.
+            Submit winter support requests and track verified coordination progress.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF1EC] p-1">
           {(
             [
-              { id: 'dashboard', label: 'Dashboard' },
-              { id: 'new-request', label: 'New Request' },
+              { id: 'dashboard', label: 'Overview' },
+              { id: 'new-request', label: 'Request Help' },
               { id: 'my-requests', label: 'My Requests' },
               { id: 'profile', label: 'Profile' },
               { id: 'settings', label: 'Settings' },
@@ -329,8 +345,7 @@ export function ResidentWorkspace({
               <div>
                 <h2 className="text-lg font-semibold text-[#17241B]">Quick Actions</h2>
                 <p className="mt-1 text-sm text-[#4C5B50]">
-                  Only residents may submit new help requests. Your location and contact details stay
-                  scoped to authorised responders.
+                  Submit new requests or check status updates from verified coordinators.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 shrink-0">
@@ -354,14 +369,6 @@ export function ResidentWorkspace({
               </div>
             </div>
           </section>
-
-          {accessState.capability === 'unverified_empty' ? (
-            <MissingContractNotice
-              title="Server Profile Discovery Unavailable"
-              missingContract="GET /api/v1/me"
-              description="Your session is active on the backend, and 0 requests are currently listed. Because GET /api/v1/me is not implemented on the read-only backend, exact profile role and account fields are verified on each action by the server."
-            />
-          ) : null}
         </div>
       ) : null}
 
@@ -369,13 +376,12 @@ export function ResidentWorkspace({
         <section className="ws-surface rounded-2xl p-6">
           <h2 className="text-lg font-semibold text-[#17241B]">Submit Emergency Help Request</h2>
           <p className="mt-1 text-sm text-[#4C5B50]">
-            Fields are validated locally and stored via <code className="font-mono">POST /api/v1/help-requests</code>.
+            Provide incident details and location consent for verified winter coordination.
           </p>
 
           {!accessState.canSubmitHelpRequest ? (
             <div className="mt-4 ws-surface-subtle rounded-xl p-4 text-sm text-[#92400E]">
-              Your account appears to hold staff or organisation coordination privileges; only resident
-              accounts can submit resident help requests.
+              Your account holds staff coordination privileges; resident request submission is restricted to resident accounts.
             </div>
           ) : (
             <form onSubmit={(e) => void handleSubmitRequest(e)} className="mt-6 space-y-5">
@@ -422,7 +428,7 @@ export function ResidentWorkspace({
                   maxLength={2000}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe what assistance is needed, household context, and any mobility considerations."
+                  placeholder="Describe what assistance is needed and any immediate safety considerations."
                   className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
                 />
               </label>
@@ -437,15 +443,14 @@ export function ResidentWorkspace({
                   />
                   <span className="text-sm leading-relaxed text-[#17241B]">
                     <strong>Location-sharing consent:</strong> I consent to sharing an approximate
-                    location with verified WinterShield coordinators and assigned responders to
-                    assess this request. Do not share exact apartment numbers publicly.
+                    location with verified WinterShield coordinators and assigned responders.
                   </span>
                 </label>
 
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <label className="block flex-1 space-y-1.5">
                     <span className="text-sm font-medium text-[#17241B]">
-                      Approximate Location (Neighborhood, Street Area, or Postcode)
+                      Approximate Location (Neighborhood or Street Area)
                     </span>
                     <input
                       type="text"
@@ -454,7 +459,7 @@ export function ResidentWorkspace({
                       maxLength={200}
                       value={approximateLocation}
                       onChange={(e) => setApproximateLocation(e.target.value)}
-                      placeholder="e.g., North Ward near Oak Ave & 4th St"
+                      placeholder="e.g., North Ward near Oak Ave"
                       className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
                     />
                   </label>
@@ -474,14 +479,14 @@ export function ResidentWorkspace({
 
               <label className="block space-y-1.5">
                 <span className="text-sm font-medium text-[#17241B]">
-                  Optional Contact Detail (Private to Verified Coordination)
+                  Optional Contact Detail (Private to Coordination)
                 </span>
                 <input
                   type="text"
                   maxLength={160}
                   value={contactInfo}
                   onChange={(e) => setContactInfo(e.target.value)}
-                  placeholder="Phone number or preferred safe callback window (optional)"
+                  placeholder="Phone number or safe callback window"
                   className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B] focus:border-[#24402E] focus:outline-none"
                 />
               </label>
@@ -565,7 +570,7 @@ export function ResidentWorkspace({
                 <div className="py-8 text-center">
                   <p className="text-sm font-medium text-[#17241B]">No matching help requests found</p>
                   <p className="mt-1 text-sm text-[#4C5B50]">
-                    Submit a new request when you need winter support, or clear active filters.
+                    Submit a new request when you need winter support.
                   </p>
                 </div>
               ) : (
@@ -613,7 +618,7 @@ export function ResidentWorkspace({
                 <Clock className="mx-auto h-6 w-6 text-[#4E6747]" aria-hidden="true" />
                 <p className="mt-3 text-sm font-medium text-[#17241B]">Select a Request</p>
                 <p className="mt-1 text-sm text-[#4C5B50]">
-                  Choose a request from the list to view full details and its status timeline.
+                  Choose a request to view status and timeline history.
                 </p>
               </div>
             ) : (
@@ -622,7 +627,7 @@ export function ResidentWorkspace({
                   <h3 className="text-lg font-semibold text-[#17241B]">
                     {CATEGORY_LABELS[selectedRequest.category]}
                   </h3>
-                  <p className="mt-1 font-mono text-xs tabular-nums text-[#4C5B50]">
+                  <p className="mt-1 break-all font-mono text-xs tabular-nums text-[#4C5B50]">
                     ID: {selectedRequest.id}
                   </p>
                 </div>
@@ -700,7 +705,7 @@ export function ResidentWorkspace({
                   <MissingContractNotice
                     title="Resident Request Cancellation Unavailable"
                     missingContract="POST /api/v1/help-requests/:id/cancel"
-                    description="The existing backend forbids residents from modifying request status directly (PATCH /api/v1/help-requests/:id/status returns 403 for RESIDENT)."
+                    description="The existing backend forbids residents from modifying request status directly."
                   />
                 </div>
               </div>
@@ -720,19 +725,19 @@ export function ResidentWorkspace({
             <div>
               <dt className="text-[#4C5B50]">Google Display Name</dt>
               <dd className="mt-1 font-medium text-[#17241B]">
-                {authState.user?.fullName ?? 'Not provided by Google'}
+                {rememberedProfile?.displayName || authState.user?.fullName || 'Not provided'}
               </dd>
             </div>
             <div>
               <dt className="text-[#4C5B50]">Authenticated Email</dt>
-              <dd className="mt-1 font-mono text-[#17241B]">
+              <dd className="mt-1 break-all font-mono text-[#17241B]">
                 {authState.user?.email ?? 'Unavailable'}
               </dd>
             </div>
             <div>
-              <dt className="text-[#4C5B50]">Supabase User ID</dt>
-              <dd className="mt-1 font-mono text-xs text-[#4C5B50]">
-                {authState.user?.id ?? 'Unavailable'}
+              <dt className="text-[#4C5B50]">Remembered Approximate Area</dt>
+              <dd className="mt-1 text-[#17241B]">
+                {rememberedProfile?.approximateArea || 'Not saved'}
               </dd>
             </div>
             <div>
@@ -742,9 +747,9 @@ export function ResidentWorkspace({
           </dl>
 
           <MissingContractNotice
-            title="Profile Editing & Default Contact Persistence Unavailable"
+            title="Profile Editing Endpoint Unavailable"
             missingContract="GET /api/v1/me, PATCH /api/v1/me"
-            description="Display name and saved contact preferences are stored server-side in PostgreSQL profiles, which do not yet expose a self-service read/update endpoint."
+            description="Display name and saved contact preferences are stored in browser cookies when consented."
           />
         </section>
       ) : null}
@@ -768,12 +773,6 @@ export function ResidentWorkspace({
               </span>
             </p>
           </div>
-
-          <MissingContractNotice
-            title="Push/Email Notifications & Account Settings Endpoints Not Implemented"
-            missingContract="GET /api/v1/notifications, PATCH /api/v1/account/settings"
-            description="No backend notifications feed or account-settings API exists yet. Request updates can currently be tracked directly inside My Requests."
-          />
         </section>
       ) : null}
     </div>

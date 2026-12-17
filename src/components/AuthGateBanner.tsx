@@ -152,7 +152,7 @@ export function AuthGateBanner({
             {authState.user?.email && authState.user?.fullName ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono">{authState.user.email}</span>
+                <span className="break-all font-mono">{authState.user.email}</span>
               </>
             ) : null}
           </div>

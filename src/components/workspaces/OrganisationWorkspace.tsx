@@ -102,7 +102,7 @@ export function OrganisationWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Organisation Application Form preview state (submission disabled until backend contract exists)
+  // Organisation Application Form preview state
   const [orgName, setOrgName] = useState('');
   const [orgType, setOrgType] = useState('Community Mutual Aid / Warm Shelter');
   const [contactPerson, setContactPerson] = useState('');
@@ -220,9 +220,7 @@ export function OrganisationWorkspace({
 
     const parsed = AssignHelpRequestSchema.safeParse(payload);
     if (!parsed.success) {
-      setActionError(
-        parsed.error.issues[0]?.message ?? 'Enter a valid responder profile UUID.',
-      );
+      setActionError(parsed.error.issues[0]?.message ?? 'Enter a valid responder profile UUID.');
       return;
     }
 
@@ -308,21 +306,20 @@ export function OrganisationWorkspace({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-[#17241B]">Organisation Portal</h1>
+          <h1 className="text-2xl font-semibold text-[#17241B]">Partner Organisation Portal</h1>
           <p className="mt-1 text-sm text-[#4C5B50]">
-            Verify assigned cold-weather requests, dispatch approved responders, and maintain audit
-            history.
+            Verify assigned cold-weather requests, dispatch approved responders, and maintain audit logs.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#EEF1EC] p-1">
           {(
             [
-              { id: 'dashboard', label: 'Dashboard' },
-              { id: 'verification', label: 'Verification Gate' },
+              { id: 'dashboard', label: 'Assigned Incidents' },
+              { id: 'verification', label: 'Approval Gate' },
               { id: 'application', label: 'Application' },
-              { id: 'team', label: 'Team' },
-              { id: 'history', label: 'Activity History' },
+              { id: 'team', label: 'Team Roster' },
+              { id: 'history', label: 'Audit History' },
             ] as const
           ).map((item) => (
             <button
@@ -384,12 +381,6 @@ export function OrganisationWorkspace({
               <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.capability}</dd>
             </div>
           </dl>
-
-          <MissingContractNotice
-            title="Organisation Profile & Approval Detail Endpoint Unavailable"
-            missingContract="GET /api/v1/organisations/me, GET /api/v1/me"
-            description="No backend endpoint exposes organisation metadata (name, approval timestamp, or rejection reason) when zero assigned requests are listed. Organisation approval is managed server-side via platform administration."
-          />
         </section>
       ) : null}
 
@@ -402,16 +393,15 @@ export function OrganisationWorkspace({
                 Partner Organisation Onboarding Application
               </h2>
               <p className="mt-1 text-sm text-[#4C5B50]">
-                Required details for partner emergency coordination approval. Submission remains safely
-                disabled until an onboarding API contract is implemented on the backend.
+                Required details for partner emergency coordination approval.
               </p>
             </div>
           </div>
 
           <MissingContractNotice
-            title="Organisation Self-Service Application & Document Upload Disabled"
-            missingContract="POST /api/v1/organisations/apply, POST /api/v1/organisations/documents"
-            description="The read-only backend does not expose a self-service organisation registration or supporting-document upload endpoint. Form fields below reflect the full onboarding schema for future integration; contact a WinterShield platform administrator for out-of-band approval."
+            title="Organisation Self-Service Application Unavailable"
+            missingContract="POST /api/v1/organisations/apply"
+            description="Organisation registration and approval are managed server-side via platform administration."
           />
 
           <form
@@ -467,7 +457,7 @@ export function OrganisationWorkspace({
                 type="text"
                 value={serviceArea}
                 onChange={(e) => setServiceArea(e.target.value)}
-                placeholder="Municipal districts, warming hub locations, and operating hours"
+                placeholder="Municipal districts and operating hours"
                 className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
               />
             </label>
@@ -480,24 +470,10 @@ export function OrganisationWorkspace({
                 rows={3}
                 value={servicesOffered}
                 onChange={(e) => setServicesOffered(e.target.value)}
-                placeholder="Warm shelter capacity, hot meal delivery, wellness checks, battery backup transport..."
+                placeholder="Warm shelter capacity, hot meal delivery, welfare checks..."
                 className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
               />
             </label>
-
-            <div className="sm:col-span-2 rounded-xl border border-[#17241B]/10 bg-[#F8F9F6] p-4">
-              <div className="flex items-start gap-3">
-                <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#4E6747]" aria-hidden="true" />
-                <div className="text-sm text-[#4C5B50]">
-                  <p className="font-medium text-[#17241B]">Supporting Verification Documentation</p>
-                  <p className="mt-1">
-                    Charity registration, municipal partnership letter, and safeguarding policy
-                    uploads require a dedicated authenticated upload endpoint before files can be
-                    submitted safely.
-                  </p>
-                </div>
-              </div>
-            </div>
 
             <div className="sm:col-span-2 pt-2">
               <button
@@ -518,7 +494,7 @@ export function OrganisationWorkspace({
             <Lock className="mt-0.5 h-5 w-5 shrink-0 text-[#24402E]" aria-hidden="true" />
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-[#17241B]">
-                Organisation Dashboard Locked
+                Organisation Portal Locked
               </h2>
               <p className="text-sm leading-relaxed text-[#4C5B50]">
                 {authState.status !== 'signed_in'
@@ -534,7 +510,7 @@ export function OrganisationWorkspace({
         <div className="space-y-6">
           <section className="grid grid-cols-2 gap-4 md:grid-cols-5">
             <div className="ws-surface rounded-2xl p-4">
-              <p className="text-xs font-medium text-[#4C5B50]">Assigned Requests</p>
+              <p className="text-xs font-medium text-[#4C5B50]">Assigned Incidents</p>
               <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17241B]">
                 {metrics.total}
               </p>
@@ -583,7 +559,7 @@ export function OrganisationWorkspace({
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <section className="ws-surface rounded-2xl p-6 lg:col-span-6">
               <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-[#17241B]">Assigned Community Requests</h2>
+                <h2 className="text-lg font-semibold text-[#17241B]">Assigned Community Incidents</h2>
                 <button
                   type="button"
                   onClick={() => void onRefreshRequests()}
@@ -647,11 +623,10 @@ export function OrganisationWorkspace({
                 <div className="py-10 text-center">
                   <Clock className="mx-auto h-6 w-6 text-[#4E6747]" aria-hidden="true" />
                   <p className="mt-3 text-sm font-medium text-[#17241B]">
-                    Select a Request to Coordinate
+                    Select an Incident to Coordinate
                   </p>
                   <p className="mt-1 text-sm text-[#4C5B50]">
-                    Choose an assigned request on the left to record verification outcomes, assign a
-                    responder, or update assistance progress.
+                    Choose an assigned request to record verification outcomes or assign responders.
                   </p>
                 </div>
               ) : (
@@ -660,7 +635,7 @@ export function OrganisationWorkspace({
                     <h3 className="text-lg font-semibold text-[#17241B]">
                       {CATEGORY_LABELS[selectedRequest.category]}
                     </h3>
-                    <p className="mt-1 font-mono text-xs text-[#4C5B50]">
+                    <p className="mt-1 break-all font-mono text-xs text-[#4C5B50]">
                       ID: {selectedRequest.id}
                     </p>
                     <p className="mt-2 text-sm leading-relaxed text-[#17241B]">
@@ -717,7 +692,7 @@ export function OrganisationWorkspace({
                       maxLength={2000}
                       value={verifyNotes}
                       onChange={(e) => setVerifyNotes(e.target.value)}
-                      placeholder="Verification assessment notes (3+ characters)…"
+                      placeholder="Assessment notes (3+ characters)…"
                       className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3 text-sm text-[#17241B]"
                     />
 
@@ -745,7 +720,7 @@ export function OrganisationWorkspace({
                   >
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#17241B]">
                       <UserPlus className="h-4 w-4 text-[#24402E]" aria-hidden="true" />
-                      <span>Assign Approved Responder by Profile UUID</span>
+                      <span>Assign Responder by Profile UUID</span>
                     </div>
 
                     <input
@@ -753,7 +728,7 @@ export function OrganisationWorkspace({
                       required
                       value={responderIdInput}
                       onChange={(e) => setResponderIdInput(e.target.value)}
-                      placeholder="Responder Profile UUID (within your organisation)"
+                      placeholder="Responder Profile UUID"
                       className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 font-mono text-xs text-[#17241B]"
                     />
 
@@ -762,7 +737,7 @@ export function OrganisationWorkspace({
                       maxLength={500}
                       value={assignmentNotes}
                       onChange={(e) => setAssignmentNotes(e.target.value)}
-                      placeholder="Dispatch guidance notes (optional)"
+                      placeholder="Dispatch notes (optional)"
                       className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
                     />
 
@@ -803,16 +778,7 @@ export function OrganisationWorkspace({
                       maxLength={500}
                       value={assistanceReason}
                       onChange={(e) => setAssistanceReason(e.target.value)}
-                      placeholder="Reason for assistance transition (3+ characters)…"
-                      className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
-                    />
-
-                    <input
-                      type="text"
-                      maxLength={500}
-                      value={assistanceNotes}
-                      onChange={(e) => setAssistanceNotes(e.target.value)}
-                      placeholder="Additional coordination notes (optional)"
+                      placeholder="Reason for status transition (3+ chars)…"
                       className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
                     />
 
@@ -847,31 +813,6 @@ export function OrganisationWorkspace({
                       </ul>
                     )}
                   </div>
-
-                  <div className="border-t border-[#17241B]/10 pt-4">
-                    <p className="text-xs font-medium text-[#4C5B50]">Status History</p>
-                    {loadingDetail ? (
-                      <p className="mt-1.5 text-xs text-[#4C5B50]">Loading timeline…</p>
-                    ) : selectedHistory.length === 0 ? (
-                      <p className="mt-1.5 text-xs text-[#4C5B50]">No history entries returned.</p>
-                    ) : (
-                      <ol className="mt-2 space-y-2 text-xs">
-                        {selectedHistory.map((h) => (
-                          <li key={h.id} className="border-b border-[#17241B]/10 pb-2 last:border-b-0">
-                            <div className="flex items-center justify-between gap-2 font-medium text-[#17241B]">
-                              <span>
-                                {h.track}: {h.previousStatus} → {h.newStatus}
-                              </span>
-                              <span className="font-mono text-[#4C5B50]">
-                                {formatTimestamp(h.createdAt)}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[#4C5B50]">{h.reason}</p>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </div>
                 </div>
               )}
             </section>
@@ -884,26 +825,14 @@ export function OrganisationWorkspace({
           <div className="flex items-center gap-3">
             <Users className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">
-                Organisation Team &amp; Volunteer Roster
-              </h2>
+              <h2 className="text-lg font-semibold text-[#17241B]">Responder Roster</h2>
               <p className="text-sm text-[#4C5B50]">
-                Responders referenced on currently assigned incidents appear below; full team roster
-                management requires a dedicated organisation-members endpoint.
+                Active responders referenced on assigned incidents.
               </p>
             </div>
           </div>
 
-          <MissingContractNotice
-            title="Organisation Member Roster & Role Invitation Endpoints Unavailable"
-            missingContract="GET /api/v1/organisations/:id/members, POST /api/v1/organisations/:id/members"
-            description="The existing backend allows assigning a known responder UUID to an incident via POST /api/v1/help-requests/:id/assignments, but does not expose a directory lookup or member onboarding route."
-          />
-
           <div className="border-t border-[#17241B]/10 pt-4">
-            <h3 className="text-sm font-semibold text-[#17241B]">
-              Responder IDs Observed on Assigned Requests
-            </h3>
             {(() => {
               const responderIds = Array.from(
                 new Set(
@@ -917,20 +846,20 @@ export function OrganisationWorkspace({
 
               if (responderIds.length === 0) {
                 return (
-                  <p className="mt-2 text-sm text-[#4C5B50]">
+                  <p className="text-sm text-[#4C5B50]">
                     No individual responder UUIDs are currently assigned on listed requests.
                   </p>
                 );
               }
 
               return (
-                <ul className="mt-3 space-y-2 text-sm">
+                <ul className="space-y-2 text-sm">
                   {responderIds.map((id) => (
                     <li
                       key={id}
-                      className="flex items-center justify-between rounded-xl bg-[#F8F9F6] px-4 py-2.5 font-mono text-xs text-[#17241B]"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F9F6] px-4 py-2.5 font-mono text-xs text-[#17241B]"
                     >
-                      <span>{id}</span>
+                      <span className="break-all">{id}</span>
                       <span className="text-[#4C5B50]">Active Responder UUID</span>
                     </li>
                   ))}
@@ -946,11 +875,9 @@ export function OrganisationWorkspace({
           <div className="flex items-center gap-3">
             <History className="h-5 w-5 text-[#24402E]" aria-hidden="true" />
             <div>
-              <h2 className="text-lg font-semibold text-[#17241B]">
-                Verification &amp; Coordination Activity History
-              </h2>
+              <h2 className="text-lg font-semibold text-[#17241B]">Audit &amp; Verification History</h2>
               <p className="text-sm text-[#4C5B50]">
-                Verification records captured from server-projected assigned incidents.
+                Verification records captured from assigned incidents.
               </p>
             </div>
           </div>

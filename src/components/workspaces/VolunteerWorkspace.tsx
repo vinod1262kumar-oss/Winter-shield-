@@ -75,7 +75,7 @@ export function VolunteerWorkspace({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Responder application preview fields (submission disabled until backend contract exists)
+  // Responder application preview fields
   const [fullName, setFullName] = useState(authState.user?.fullName ?? '');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [serviceArea, setServiceArea] = useState('');
@@ -191,8 +191,7 @@ export function VolunteerWorkspace({
         <div>
           <h1 className="text-2xl font-semibold text-[#17241B]">Volunteer / Responder Portal</h1>
           <p className="mt-1 text-sm text-[#4C5B50]">
-            Review authorised field assignments, accept or decline dispatch, and log completion
-            progress.
+            Review authorised field assignments, accept or decline dispatch, and log completion progress.
           </p>
         </div>
 
@@ -200,7 +199,7 @@ export function VolunteerWorkspace({
           {(
             [
               { id: 'dashboard', label: 'Assignments' },
-              { id: 'verification', label: 'Verification Gate' },
+              { id: 'verification', label: 'Approval Gate' },
               { id: 'application', label: 'Application' },
               { id: 'history', label: 'History' },
             ] as const
@@ -264,12 +263,6 @@ export function VolunteerWorkspace({
               <dd className="mt-1 font-mono text-xs text-[#17241B]">{accessState.capability}</dd>
             </div>
           </dl>
-
-          <MissingContractNotice
-            title="Responder Profile & Qualification Read Endpoint Unavailable"
-            missingContract="GET /api/v1/responders/me, GET /api/v1/me"
-            description="No backend route exposes volunteer profile metadata, linked organisation status, or verification credentials when zero assignments are present."
-          />
         </section>
       ) : null}
 
@@ -282,16 +275,15 @@ export function VolunteerWorkspace({
                 Volunteer / Responder Application
               </h2>
               <p className="mt-1 text-sm text-[#4C5B50]">
-                Prospective volunteers require verified onboarding and organisation/admin approval
-                before receiving incident assignments.
+                Prospective volunteers require verified onboarding and administration approval.
               </p>
             </div>
           </div>
 
           <MissingContractNotice
-            title="Volunteer Self-Service Application Endpoint Not Implemented"
+            title="Volunteer Self-Service Application Unavailable"
             missingContract="POST /api/v1/responders/apply"
-            description="Responder role assignment is currently restricted to server-side administrative provisioning (PATCH /api/v1/admin/profiles/:id/role). Submission is disabled so no fabricated application state is stored client-side."
+            description="Responder role assignment is managed server-side via administrative provisioning."
           />
 
           <form
@@ -337,7 +329,7 @@ export function VolunteerWorkspace({
                 type="text"
                 value={availability}
                 onChange={(e) => setAvailability(e.target.value)}
-                placeholder="e.g., Weeknights 18:00–23:00, Weekends"
+                placeholder="e.g., Weeknights 18:00–23:00"
                 className="w-full min-h-[44px] rounded-xl border border-[#17241B]/15 bg-white px-3.5 py-2 text-sm text-[#17241B]"
               />
             </label>
@@ -348,7 +340,7 @@ export function VolunteerWorkspace({
                 rows={2}
                 value={skills}
                 onChange={(e) => setSkills(e.target.value)}
-                placeholder="Winter driving, welfare checks, shelter logistics, multilingual support…"
+                placeholder="Winter driving, welfare checks, shelter logistics…"
                 className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
               />
             </label>
@@ -361,7 +353,7 @@ export function VolunteerWorkspace({
                 rows={2}
                 value={trainingQualifications}
                 onChange={(e) => setTrainingQualifications(e.target.value)}
-                placeholder="First aid certification, safeguarding clearance, emergency radio training…"
+                placeholder="First aid certification, safeguarding clearance…"
                 className="w-full rounded-xl border border-[#17241B]/15 bg-white p-3.5 text-sm text-[#17241B]"
               />
             </label>
@@ -507,8 +499,7 @@ export function VolunteerWorkspace({
                     Select an Assignment
                   </p>
                   <p className="mt-1 text-sm text-[#4C5B50]">
-                    Choose an authorised assignment to view resident needs, accept or decline, and
-                    submit completion updates.
+                    Choose an assignment to review details, accept or decline, and log progress.
                   </p>
                 </div>
               ) : (
@@ -517,7 +508,7 @@ export function VolunteerWorkspace({
                     <h3 className="text-lg font-semibold text-[#17241B]">
                       {CATEGORY_LABELS[selectedRequest.category]}
                     </h3>
-                    <p className="mt-1 font-mono text-xs text-[#4C5B50]">
+                    <p className="mt-1 break-all font-mono text-xs text-[#4C5B50]">
                       ID: {selectedRequest.id}
                     </p>
                     <p className="mt-2 text-sm leading-relaxed text-[#17241B]">
@@ -567,7 +558,7 @@ export function VolunteerWorkspace({
                       maxLength={500}
                       value={reasonInput}
                       onChange={(e) => setReasonInput(e.target.value)}
-                      placeholder="Update reason (optional; defaults to action summary)"
+                      placeholder="Update reason (optional)"
                       className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
                     />
                     <input
@@ -575,7 +566,7 @@ export function VolunteerWorkspace({
                       maxLength={500}
                       value={notesInput}
                       onChange={(e) => setNotesInput(e.target.value)}
-                      placeholder="Field notes for coordinator audit trail (optional)"
+                      placeholder="Field notes (optional)"
                       className="w-full min-h-[40px] rounded-xl border border-[#17241B]/15 bg-white px-3 py-2 text-sm text-[#17241B]"
                     />
 
@@ -619,7 +610,7 @@ export function VolunteerWorkspace({
                           void handleTransition(
                             'IN_PROGRESS',
                             'IN_PROGRESS',
-                            'Responder began on-site / delivery assistance',
+                            'Responder began assistance',
                           )
                         }
                         className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#24402E] px-4 py-2 text-xs font-medium text-white cursor-pointer hover:bg-[#1B3123] disabled:opacity-60"
@@ -687,14 +678,14 @@ export function VolunteerWorkspace({
             <div>
               <h2 className="text-lg font-semibold text-[#17241B]">Completed Assignment History</h2>
               <p className="text-sm text-[#4C5B50]">
-                Incidents resolved by your responder session or organisation.
+                Incidents resolved by your responder session.
               </p>
             </div>
           </div>
 
           {completedAssignments.length === 0 ? (
             <p className="border-t border-[#17241B]/10 pt-4 text-sm text-[#4C5B50]">
-              No completed assignments are recorded yet.
+              No completed assignments recorded yet.
             </p>
           ) : (
             <div className="divide-y divide-[#17241B]/10 border-t border-[#17241B]/10">

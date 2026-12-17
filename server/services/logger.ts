@@ -23,8 +23,13 @@ export function sanitizeForLog(value: unknown, depth = 0): unknown {
     return value;
   }
   if (value instanceof Error) {
+    const rawCode =
+      'code' in value && (typeof (value as { code?: unknown }).code === 'string' || typeof (value as { code?: unknown }).code === 'number')
+        ? sanitizeString(String((value as { code: string | number }).code))
+        : undefined;
     return {
       name: sanitizeString(value.name),
+      ...(rawCode ? { code: rawCode } : {}),
       message: sanitizeString(value.message),
     };
   }

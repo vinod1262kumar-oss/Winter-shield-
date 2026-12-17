@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { buildPgConnectionConfig } from '../config/postgresSsl.ts';
 import {
   extractPostgresPort,
   normalizePostgresUrl,
@@ -218,10 +219,12 @@ async function inspectDatabaseState(
   hasPrismaMigrationsTable: boolean;
   existingAppTables: string[];
 }> {
+  const pgConfig = buildPgConnectionConfig(directUrl, process.env['SUPABASE_CA_CERT']);
   const client = new pg.Client({
-    connectionString: directUrl,
+    connectionString: pgConfig.connectionString,
     connectionTimeoutMillis: 5000,
     query_timeout: 5000,
+    ...(pgConfig.ssl ? { ssl: pgConfig.ssl } : {}),
   });
 
   await client.connect();
@@ -289,10 +292,12 @@ export function assertPostMigrationVerification(input: {
 }
 
 export async function verifyPostMigrationTables(directUrl: string): Promise<string[]> {
+  const pgConfig = buildPgConnectionConfig(directUrl, process.env['SUPABASE_CA_CERT']);
   const client = new pg.Client({
-    connectionString: directUrl,
+    connectionString: pgConfig.connectionString,
     connectionTimeoutMillis: 5000,
     query_timeout: 5000,
+    ...(pgConfig.ssl ? { ssl: pgConfig.ssl } : {}),
   });
 
   await client.connect();

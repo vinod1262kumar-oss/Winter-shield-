@@ -13,9 +13,6 @@ export function stripSurroundingQuotes(value: string | undefined): string | unde
   return trimmed;
 }
 
-const CREDENTIALS_URI_PATTERN =
-  /^(postgres(?:ql)?:\/\/)([^:@\s/]+):(.+)@((?:\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::\d+)?(?:\/[^?\s#]*)?(?:\?[^\s#]*)?)$/;
-
 function encodePasswordPreservingPercentEncoding(rawPassword: string): string {
   return rawPassword
     .split(/(%[0-9A-Fa-f]{2})/)
@@ -24,27 +21,53 @@ function encodePasswordPreservingPercentEncoding(rawPassword: string): string {
 }
 
 export function normalizePostgresUrl(value: string): string | null {
-  const credMatch = CREDENTIALS_URI_PATTERN.exec(value);
-  if (credMatch) {
-    const [, scheme, username, rawPassword, hostAndRest] = credMatch;
-    const encodedPassword = encodePasswordPreservingPercentEncoding(rawPassword);
-    const candidate = `${scheme}${username}:${encodedPassword}@${hostAndRest}`;
+  const trimmed = stripSurroundingQuotes(value);
+  if (!trimmed) {
+    return null;
+  }
+
+  let scheme = '';
+  if (trimmed.startsWith('postgresql://')) {
+    scheme = 'postgresql://';
+  } else if (trimmed.startsWith('postgres://')) {
+    scheme = 'postgres://';
+  } else {
+    return null;
+  }
+
+  const rest = trimmed.slice(scheme.length);
+  const firstQueryIndex = rest.indexOf('?');
+  const authorityPart = firstQueryIndex !== -1 ? rest.slice(0, firstQueryIndex) : rest;
+  const queryPart = firstQueryIndex !== -1 ? rest.slice(firstQueryIndex) : '';
+
+  const atIndex = authorityPart.lastIndexOf('@');
+  if (atIndex === -1) {
     try {
-      const reparsed = new URL(candidate);
-      const validProtocol = reparsed.protocol === 'postgresql:' || reparsed.protocol === 'postgres:';
-      return validProtocol && reparsed.hostname.length > 0 ? candidate : null;
+      const reparsed = new URL(trimmed);
+      return reparsed.hostname.length > 0 ? trimmed : null;
     } catch {
       return null;
     }
   }
 
+  const userPass = authorityPart.slice(0, atIndex);
+  const hostAndPath = authorityPart.slice(atIndex + 1);
+
+  const colonIndex = userPass.indexOf(':');
+  let username = userPass;
+  let rawPassword = '';
+  if (colonIndex !== -1) {
+    username = userPass.slice(0, colonIndex);
+    rawPassword = userPass.slice(colonIndex + 1);
+  }
+
+  const encodedPassword = encodePasswordPreservingPercentEncoding(rawPassword);
+  const candidate = `${scheme}${username}${rawPassword !== '' ? `:${encodedPassword}` : ''}@${hostAndPath}${queryPart}`;
+
   try {
-    const parsed = new URL(value);
-    const validProtocol = parsed.protocol === 'postgresql:' || parsed.protocol === 'postgres:';
-    if (validProtocol && parsed.hostname.length > 0) {
-      return value;
-    }
-    return null;
+    const reparsed = new URL(candidate);
+    const validProtocol = reparsed.protocol === 'postgresql:' || reparsed.protocol === 'postgres:';
+    return validProtocol && reparsed.hostname.length > 0 ? candidate : null;
   } catch {
     return null;
   }

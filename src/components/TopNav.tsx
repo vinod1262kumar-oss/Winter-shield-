@@ -1,42 +1,85 @@
 import { LogIn, LogOut } from 'lucide-react';
 import { APP_NAME } from '../../shared/constants.ts';
+import type { ServerAccessEvaluation } from '../services/accessState.ts';
 import type { AuthSessionState } from '../services/supabaseAuth.ts';
 import { ShieldMark } from './ShieldMark.tsx';
 
-export type WorkspaceTab = 'overview' | 'login' | 'resident' | 'organisation' | 'volunteer' | 'system';
+export type WorkspaceTab =
+  | 'overview'
+  | 'role-setup'
+  | 'profiles'
+  | 'login'
+  | 'resident'
+  | 'organisation'
+  | 'volunteer'
+  | 'system';
 
 interface TopNavProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   authState: AuthSessionState;
+  accessState: ServerAccessEvaluation;
   authBusy: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
 }
 
-const NAV_ITEMS: ReadonlyArray<{ id: WorkspaceTab; label: string }> = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'login', label: 'Sign In' },
-  { id: 'resident', label: 'Resident' },
-  { id: 'organisation', label: 'Organisation' },
-  { id: 'volunteer', label: 'Volunteer' },
-  { id: 'system', label: 'System' },
-];
+function getNavItems(
+  isSignedIn: boolean,
+  capability: string,
+): Array<{ id: WorkspaceTab; label: string }> {
+  if (!isSignedIn) {
+    return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'role-setup', label: 'Who Are You?' },
+      { id: 'profiles', label: 'Profiles' },
+      { id: 'login', label: 'Sign In' },
+      { id: 'system', label: 'System Status' },
+    ];
+  }
+
+  if (capability === 'admin_or_org_admin_projection') {
+    return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'organisation', label: 'Organisation Portal' },
+      { id: 'profiles', label: 'Profiles' },
+      { id: 'system', label: 'System Status' },
+    ];
+  }
+
+  if (capability === 'responder_projection') {
+    return [
+      { id: 'overview', label: 'Overview' },
+      { id: 'volunteer', label: 'Volunteer Portal' },
+      { id: 'profiles', label: 'Profiles' },
+      { id: 'system', label: 'System Status' },
+    ];
+  }
+
+  return [
+    { id: 'overview', label: 'Overview' },
+    { id: 'resident', label: 'Resident Workspace' },
+    { id: 'profiles', label: 'Profiles' },
+    { id: 'system', label: 'System Status' },
+  ];
+}
 
 export function TopNav({
   activeTab,
   onSelectTab,
   authState,
+  accessState,
   authBusy,
   onSignIn,
   onSignOut,
 }: TopNavProps) {
   const isSignedIn = authState.status === 'signed_in';
+  const navItems = getNavItems(isSignedIn, accessState.capability);
 
   return (
     <>
       <header className="ws-glass-header sticky top-0 z-30 h-14 sm:h-16">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-4 px-4 sm:gap-6 sm:px-6">
           <button
             type="button"
             onClick={() => onSelectTab('overview')}
@@ -50,11 +93,10 @@ export function TopNav({
 
           <nav
             aria-label="Primary workspace navigation"
-            className="hidden md:flex items-center gap-6"
+            className="hidden lg:flex items-center gap-4 xl:gap-5"
           >
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const isActive = activeTab === item.id;
-              const label = item.id === 'login' && isSignedIn ? 'Account' : item.label;
               return (
                 <button
                   key={item.id}
@@ -67,13 +109,13 @@ export function TopNav({
                       : 'text-[#4C5B50] hover:text-[#17241B] hover:underline hover:decoration-[#4E6747]/50 hover:underline-offset-8'
                   }`}
                 >
-                  {label}
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {isSignedIn ? (
               <button
                 type="button"
@@ -101,12 +143,11 @@ export function TopNav({
 
       <nav
         aria-label="Mobile workspace navigation"
-        className="border-b border-[#17241B]/10 bg-[#FFFFFF]/80 px-4 py-2 md:hidden"
+        className="border-b border-[#17241B]/10 bg-[#FFFFFF]/80 px-4 py-2 lg:hidden"
       >
         <div className="mx-auto flex max-w-6xl items-center gap-2 overflow-x-auto">
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const isActive = activeTab === item.id;
-            const label = item.id === 'login' && isSignedIn ? 'Account' : item.label;
             return (
               <button
                 key={item.id}
@@ -119,7 +160,7 @@ export function TopNav({
                     : 'text-[#4C5B50] hover:bg-[#EEF1EC] hover:text-[#17241B]'
                 }`}
               >
-                {label}
+                {item.label}
               </button>
             );
           })}

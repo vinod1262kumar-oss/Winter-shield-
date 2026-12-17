@@ -135,11 +135,32 @@ export function errorHandler(
         return;
       }
 
+      if (errorCode && errorCode.startsWith('P1')) {
+        logger.error('Database connectivity or TLS error handled safely', {
+          requestId: req.requestId,
+          method: req.method,
+          path: req.path,
+          prismaErrorCode: errorCode,
+          errorName,
+        });
+        const payload = ApiErrorResponseSchema.parse({
+          success: false,
+          error: {
+            code: 'DATABASE_UNAVAILABLE',
+            message: 'Database service is temporarily unavailable.',
+          },
+          requestId: req.requestId,
+        });
+        res.status(503).json(payload);
+        return;
+      }
+
       logger.error('Database request error handled safely', {
         requestId: req.requestId,
         method: req.method,
         path: req.path,
-        code: errorCode ?? 'PRISMA_KNOWN_ERROR',
+        prismaErrorCode: errorCode ?? 'PRISMA_KNOWN_ERROR',
+        errorName,
       });
       const payload = ApiErrorResponseSchema.parse({
         success: false,

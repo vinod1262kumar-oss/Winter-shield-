@@ -39,6 +39,17 @@ import {
   type FetchImpl,
 } from '../src/services/helpRequestsApi.ts';
 import {
+  clearRememberedProfileCookie,
+  CONSENT_COOKIE_NAME,
+  PROFILE_COOKIE_NAME,
+  readCookieConsent,
+  readRememberedProfile,
+  resetAllCookieConsent,
+  writeCookieConsent,
+  writeRememberedProfile,
+  type CookieStoreAdapter,
+} from '../src/services/cookieConsent.ts';
+import {
   createSupabaseAuthAdapter,
   isSessionExpired,
   mapSupabaseSessionToUser,
@@ -937,4 +948,133 @@ test('helpRequestsApi integrates with the untouched Express backend across Resid
       server.close((err) => (err ? reject(err) : resolve())),
     );
   }
+});
+
+function createInMemoryCookieStore(https = true): CookieStoreAdapter & {
+  cookies: Map<string, string>;
+  rawWrites: string[];
+} {
+  const cookies = new Map<string, string>();
+  const rawWrites: string[] = [];
+
+  return {
+    cookies,
+    rawWrites,
+    getAll() {
+      return Array.from(cookies.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join('; ');
+    },
+    setCookie(serialized: string) {
+      rawWrites.push(serialized);
+      const [firstPart, ...attrs] = serialized.split(';').map((p) => p.trim());
+      const eqIdx = firstPart.indexOf('=');
+      if (eqIdx === -1) {
+        return;
+      }
+      const name = firstPart.slice(0, eqIdx);
+      const val = firstPart.slice(eqIdx + 1);
+      if (attrs.some((a) => a.toLowerCase() === 'max-age=0')) {
+        cookies.delete(name);
+      } else {
+        cookies.set(name, val);
+      }
+    },
+    isHttps() {
+      return https;
+    },
+  };
+}
+
+test('cookieConsent remembers person profile & role only when accepted, deletes on reject, and honors granular manage preferences', () => {
+  const store = createInMemoryCookieStore(true);
+
+  // 1. Before consent, no personal cookie is written or read
+  assert.equal(readCookieConsent(store), null);
+  assert.equal(readRememberedProfile(store), null);
+  const deniedWrite = writeRememberedProfile(
+    {
+      role: 'volunteer',
+      displayName: 'Alex Mercer',
+      approximateArea: 'North Ward',
+      contactHint: '555-0199',
+    },
+    null,
+    store,
+  );
+  assert.equal(deniedWrite, null);
+  assert.equal(store.cookies.has(PROFILE_COOKIE_NAME), false);
+
+  // 2. User accepts all cookies -> consent & profile cookies are saved with Secure + SameSite=Lax
+  const accepted = writeCookieConsent(
+    {
+      rememberProfile: true,
+      rememberRoleSelection: true,
+      rememberWorkspaceFilters: true,
+    },
+    store,
+  );
+  assert.equal(accepted.essential, true);
+  assert.equal(accepted.rememberProfile, true);
+  assert.equal(store.cookies.has(CONSENT_COOKIE_NAME), true);
+
+  const saved = writeRememberedProfile(
+    {
+      role: 'organisation',
+      displayName: '  Warmth Coalition  ',
+      approximateArea: 'Central District',
+      contactHint: 'After 18:00 via coordinator desk',
+    },
+    accepted,
+    store,
+  );
+  assert.equal(saved?.role, 'organisation');
+  assert.equal(saved?.displayName, 'Warmth Coalition');
+  assert.equal(store.cookies.has(PROFILE_COOKIE_NAME), true);
+
+  const restored = readRememberedProfile(store);
+  assert.equal(restored?.role, 'organisation');
+  assert.equal(restored?.displayName, 'Warmth Coalition');
+  assert.equal(restored?.approximateArea, 'Central District');
+  assert.equal(restored?.contactHint, 'After 18:00 via coordinator desk');
+
+  const rawCookieString = store.rawWrites.at(-1) ?? '';
+  assert.ok(rawCookieString.includes('SameSite=Lax'));
+  assert.ok(rawCookieString.includes('Secure'));
+  assert.equal(rawCookieString.includes('accessToken'), false);
+
+  // 3. User opens Manage and disables rememberProfile while keeping rememberRoleSelection
+  const roleOnlyConsent = writeCookieConsent(
+    {
+      rememberProfile: false,
+      rememberRoleSelection: true,
+      rememberWorkspaceFilters: false,
+    },
+    store,
+  );
+  assert.equal(roleOnlyConsent.rememberProfile, false);
+  const roleOnlyProfile = readRememberedProfile(store);
+  assert.equal(roleOnlyProfile?.role, 'organisation');
+  assert.equal(roleOnlyProfile?.displayName, '');
+  assert.equal(roleOnlyProfile?.approximateArea, '');
+  assert.equal(roleOnlyProfile?.contactHint, '');
+
+  // 4. User clicks Reject Optional -> profile cookie is immediately cleared (Max-Age=0)
+  const rejected = writeCookieConsent(
+    {
+      rememberProfile: false,
+      rememberRoleSelection: false,
+      rememberWorkspaceFilters: false,
+    },
+    store,
+  );
+  assert.equal(rejected.rememberRoleSelection, false);
+  assert.equal(store.cookies.has(PROFILE_COOKIE_NAME), false);
+  assert.equal(readRememberedProfile(store), null);
+
+  // 5. Explicit forget & full reset clear cookies cleanly
+  clearRememberedProfileCookie(store);
+  resetAllCookieConsent(store);
+  assert.equal(store.cookies.has(CONSENT_COOKIE_NAME), false);
+  assert.equal(store.cookies.has(PROFILE_COOKIE_NAME), false);
 });
