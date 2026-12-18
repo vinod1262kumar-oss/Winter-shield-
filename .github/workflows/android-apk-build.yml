@@ -1,7 +1,7 @@
 
 name: Build WinterShield Android APK
 
-on:
+'on':
   push:
     branches:
       - main
@@ -16,7 +16,6 @@ permissions:
 
 jobs:
   build:
-    name: Build Android Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -30,8 +29,8 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-       uses: android-actions/setup-android@v3
-       with:
+        uses: android-actions/setup-android@v3
+        with:
           packages: platform-tools
           accept-android-sdk-licenses: true
 
@@ -39,12 +38,12 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Set up Gradle 8.4
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.4'
 
-      - name: Verify Android project structure
+      - name: Verify Android project files
         run: |
           test -f android/settings.gradle.kts
           test -f android/build.gradle.kts
@@ -55,8 +54,7 @@ jobs:
         run: gradle -p android :app:assembleDebug --stacktrace
 
       - name: Verify APK
-        run: |
-          test -s android/app/build/outputs/apk/debug/app-debug.apk
+        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
