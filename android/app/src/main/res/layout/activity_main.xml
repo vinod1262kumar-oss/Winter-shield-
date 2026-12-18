@@ -1,0 +1,70 @@
+
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scrollView"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:gravity="center_horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="WinterShield BLE Demo"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:padding="16dp"/>
+
+        <Button
+            android:id="@+id/btnStartServer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Start BLE Server"/>
+
+        <Button
+            android:id="@+id/btnStopServer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Stop BLE Server"/>
+
+        <Button
+            android:id="@+id/btnStartScan"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Scan and Connect"/>
+
+        <Button
+            android:id="@+id/btnSendTest"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Send Harmless Test Message"/>
+
+        <Button
+            android:id="@+id/btnDisconnect"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Disconnect"/>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Connection Log"
+            android:textStyle="bold"
+            android:textSize="18sp"
+            android:paddingTop="20dp"/>
+
+        <TextView
+            android:id="@+id/logTextView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Waiting for BLE activity..."
+            android:textSize="14sp"
+            android:padding="12dp"/>
+    </LinearLayout>
+</ScrollView>
