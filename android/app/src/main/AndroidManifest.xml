@@ -15,7 +15,7 @@
     <application
         android:allowBackup="false"
         android:label="WinterShield"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.WinterShield">
 
         <activity
             android:name=".MainActivity"
