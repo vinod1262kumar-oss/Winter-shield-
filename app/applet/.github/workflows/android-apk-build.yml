@@ -3,8 +3,9 @@ name: Build WinterShield Android APK
 on:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk-build.yml'
   workflow_dispatch:
 
 jobs:
@@ -24,14 +25,25 @@ jobs:
     - name: Setup Android SDK
       uses: android-actions/setup-android@v3
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x android/gradlew
+    - name: Grant execute permission for Gradle wrapper
+      run: cd android && chmod +x gradlew
 
-    - name: Build Debug APK
+    - name: Build Debug APK with Gradle
       run: cd android && ./gradlew assembleDebug --stacktrace
+
+    - name: Verify APK Output Exists
+      run: |
+        APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+        if [ -f "$APK_PATH" ]; then
+          echo "SUCCESS: Debug APK found at $APK_PATH"
+        else
+          echo "ERROR: Debug APK not found at $APK_PATH"
+          exit 1
+        fi
 
     - name: Upload Debug APK Artifact
       uses: actions/upload-artifact@v4
       with:
         name: wintershield-debug-apk
         path: android/app/build/outputs/apk/debug/app-debug.apk
+        retention-days: 14
