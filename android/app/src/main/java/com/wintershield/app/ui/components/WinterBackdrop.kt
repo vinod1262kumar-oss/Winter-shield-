@@ -49,7 +49,7 @@ fun WinterBackdrop(modifier: Modifier = Modifier) {
                             radius = size.width * 0.8f
                         )
                     )
-                )
+                }
         )
     }
 }
