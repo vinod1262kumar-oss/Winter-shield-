@@ -1,6 +1,10 @@
-# Android Integration Architecture (Planned Kotlin + Jetpack Compose Client)
+# Android Integration Architecture (Kotlin + Jetpack Compose Client)
 
 The WinterShield Android application will be built as a **native Kotlin + Jetpack Compose** project and distributed as an APK. It will **not** wrap the web frontend.
+
+## Current Implementation Status
+
+The Android launcher now hosts a native Compose overview with the WinterShield design system. The existing BLE test console remains available as a separate native activity backed by its existing XML layout and BLE manager. Authentication, backend workflows, Room persistence, and WorkManager synchronization are not implemented yet; the Compose overview does not simulate those features.
 
 ## 1. Backend HTTPS Communication (`/api/v1`)
 

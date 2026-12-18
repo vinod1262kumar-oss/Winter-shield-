@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WinterShield" parent="Theme.AppCompat.Light.NoActionBar" />
+    <style name="Theme.WinterShield" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:statusBarColor">#0A362F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#EEF5F9</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">#179A7B</item>
+    </style>
 </resources>

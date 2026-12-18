@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WinterShield</string>
+    <string name="home_title">WinterShield</string>
+    <string name="home_subtitle">Winter emergency coordination</string>
+    <string name="home_description">WinterShield coordinates verified winter emergency assistance across residents, approved partner organisations, and authorised responders.</string>
+    <string name="ble_console_title">BLE test console</string>
+    <string name="ble_console_description">Open the existing native Bluetooth Low Energy test console.</string>
+    <string name="emergency_notice">Saving a WinterShield help request does not automatically contact or dispatch emergency services (999/112). In an immediate life-threatening emergency, contact emergency services directly.</string>
+    <string name="navigation_home">Home</string>
+    <string name="navigation_ble_console">BLE console</string>
+</resources>
