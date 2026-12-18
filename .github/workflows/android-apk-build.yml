@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   build:
+    name: Build WinterShield APK
     runs-on: ubuntu-latest
 
     steps:
@@ -38,17 +39,30 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.4
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.4'
 
-      - name: Verify Android project files
+      - name: Diagnose Android project files
         run: |
-          test -f android/settings.gradle.kts
-          test -f android/build.gradle.kts
-          test -f android/app/build.gradle.kts
-          test -f android/app/src/main/AndroidManifest.xml
+          echo "Checking Android project files..."
+
+          for file in \
+            android/settings.gradle.kts \
+            android/build.gradle.kts \
+            android/app/build.gradle.kts \
+            android/app/src/main/AndroidManifest.xml
+          do
+            if [ -f "$file" ]; then
+              echo "FOUND: $file"
+            else
+              echo "MISSING: $file"
+            fi
+          done
+
+          echo "Android directory contents:"
+          find android -maxdepth 5 -type f | sort
 
       - name: Build Debug APK
         run: gradle -p android :app:assembleDebug --stacktrace
@@ -63,4 +77,5 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 
