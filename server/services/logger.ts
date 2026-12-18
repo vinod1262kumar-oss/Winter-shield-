@@ -1,14 +1,17 @@
 export type LogLevel = 'info' | 'warn' | 'error';
 
 const SENSITIVE_KEY_PATTERN =
-  /(password|passwd|secret|token|authorization|cookie|database_?url|direct_?url|connectionstring|api_?key|contact_?info|verification_?notes)/i;
+  /(password|passwd|secret|token|authorization|cookie|database_?url|direct_?url|connectionstring|api_?key|contact_?info|verification_?notes|private_?key|ca_?key|routing_?private_?key|sealed_?envelope|server_?routing_?box)/i;
 const POSTGRES_URI_PATTERN = /postgres(?:ql)?:\/\/[^\s'"]+/gi;
+const PEM_PRIVATE_KEY_PATTERN =
+  /-----BEGIN(?: [A-Z0-9]+)? PRIVATE KEY-----[\s\S]*?-----END(?: [A-Z0-9]+)? PRIVATE KEY-----/gi;
 const SENSITIVE_ASSIGNMENT_PATTERN =
-  /\b(DATABASE_URL|DIRECT_URL|SUPABASE_JWT_SECRET)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+  /\b(DATABASE_URL|DIRECT_URL|SUPABASE_JWT_SECRET|OFFLINE_CA_PRIVATE_KEY|OFFLINE_SERVER_ROUTING_PRIVATE_KEY)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
 
 function sanitizeString(value: string): string {
   return value
     .replace(POSTGRES_URI_PATTERN, '[REDACTED_POSTGRES_URI]')
+    .replace(PEM_PRIVATE_KEY_PATTERN, '[REDACTED_PRIVATE_KEY]')
     .replace(SENSITIVE_ASSIGNMENT_PATTERN, '$1=[REDACTED]');
 }
 

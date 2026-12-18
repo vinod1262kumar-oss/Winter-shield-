@@ -433,6 +433,7 @@ export interface PondState {
   fish: PondFish[];
   bubbles: PondBubble[];
   snow: SnowMote[];
+  revealProgress: number;
 }
 
 export function createPondState(rng: () => number = Math.random): PondState {
@@ -471,6 +472,7 @@ export function createPondState(rng: () => number = Math.random): PondState {
     fish,
     bubbles,
     snow: buildInitialSnow(8, rng),
+    revealProgress: 0,
   };
 }
 
@@ -577,6 +579,7 @@ export function stepPondState(
       fish,
       bubbles,
       snow,
+      revealProgress: Math.min(1, prev.revealProgress + dtSec * 0.7),
     },
     events: events.slice(0, 1),
   };

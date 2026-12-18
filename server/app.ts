@@ -7,6 +7,7 @@ import { AppError, errorHandler, notFoundHandler } from './middleware/errorHandl
 import { requestLogger } from './middleware/requestLogger.ts';
 import { createV1Router } from './routes/v1/index.ts';
 import type { PreflightDiagnosticOptions } from './routes/v1/internal.ts';
+import type { OfflineMessagingOptions } from './services/offlineMessaging.ts';
 import type { DatabaseService } from './services/database.ts';
 
 export interface CreateAppOptions {
@@ -14,6 +15,7 @@ export interface CreateAppOptions {
   database: DatabaseService;
   tokenVerifier?: TokenVerifier;
   preflightDiagnostic?: PreflightDiagnosticOptions;
+  offlineMessaging?: OfflineMessagingOptions;
 }
 
 export function createApp({
@@ -21,6 +23,7 @@ export function createApp({
   database,
   tokenVerifier,
   preflightDiagnostic,
+  offlineMessaging,
 }: CreateAppOptions): Express {
   const app = express();
 
@@ -67,7 +70,15 @@ export function createApp({
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use(requestLogger);
 
-  app.use('/api/v1', createV1Router(database, { tokenVerifier, preflightDiagnostic }));
+  app.use(
+    '/api/v1',
+    createV1Router(database, {
+      env,
+      tokenVerifier,
+      preflightDiagnostic,
+      offlineMessaging,
+    }),
+  );
   app.use('/api', notFoundHandler);
 
   return app;

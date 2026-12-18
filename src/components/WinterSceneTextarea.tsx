@@ -185,11 +185,7 @@ export const WinterSceneTextarea: React.FC<WinterSceneTextareaProps> = ({
       />
 
       {showOverlay ? (
-        <div
-          className={`pointer-events-none absolute z-[1] ${
-            compactScene ? 'bottom-1.5 right-1.5' : 'bottom-2 right-2'
-          }`}
-        >
+        <div className="pointer-events-none absolute inset-1.5 sm:inset-2 rounded-2xl overflow-hidden z-[1]">
           <WinterSceneHost
             scene={scene}
             active={showOverlay}

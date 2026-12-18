@@ -13,6 +13,23 @@ export interface SupabaseAuthConfig {
   audience: string;
 }
 
+export type OfflineCaMode = 'kms' | 'env';
+
+export interface OfflineCaConfig {
+  mode: OfflineCaMode | undefined;
+  configured: boolean;
+  misconfigurationReason?: string;
+  keyId: string;
+  kmsKeyVersion: string | undefined;
+  publicKeyPem: string | undefined;
+  privateKeyPem: string | undefined;
+}
+
+export interface OfflineRoutingConfig {
+  configured: boolean;
+  privateKeyBase64Url: string | undefined;
+}
+
 export interface EnvConfig {
   nodeEnv: NodeEnv;
   port: number;
@@ -22,6 +39,8 @@ export interface EnvConfig {
   directUrlConfigured: boolean;
   corsOrigins: string[];
   supabaseAuth: SupabaseAuthConfig;
+  offlineCa: OfflineCaConfig;
+  offlineRouting: OfflineRoutingConfig;
 }
 
 export class EnvValidationError extends Error {
@@ -123,6 +142,18 @@ const RawEnvSchema = z.object({
   ),
   SUPABASE_JWT_SECRET: z.string().optional(),
   SUPABASE_JWT_AUDIENCE: z.string().optional(),
+  OFFLINE_CA_MODE: z.preprocess(
+    (val) => {
+      const cleaned = typeof val === 'string' ? stripSurroundingQuotes(val) : undefined;
+      return cleaned && cleaned.length > 0 ? cleaned.toLowerCase() : undefined;
+    },
+    z.enum(['kms', 'env']).optional(),
+  ),
+  OFFLINE_CA_KEY_ID: z.string().optional(),
+  OFFLINE_CA_KMS_KEY_VERSION: z.string().optional(),
+  OFFLINE_CA_PUBLIC_KEY_PEM: z.string().optional(),
+  OFFLINE_CA_PRIVATE_KEY: z.string().optional(),
+  OFFLINE_SERVER_ROUTING_PRIVATE_KEY: z.string().optional(),
 });
 
 export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig {
@@ -269,8 +300,99 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
     (mode === 'hs256' && Boolean(jwtSecret && derivedIssuer)) ||
     (mode === 'jwks' && Boolean(derivedJwksUrl && derivedIssuer));
 
+  const kmsKeyVersionPattern =
+    /^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+\/cryptoKeyVersions\/[^/]+$/;
+
+  const normalizePemEnv = (raw: string | undefined): string | undefined => {
+    const cleaned = stripSurroundingQuotes(raw);
+    if (!cleaned) {
+      return undefined;
+    }
+    return cleaned.replace(/\\n/g, '\n');
+  };
+
+  const nodeEnv = parsed.data.NODE_ENV;
+  const rawCaMode = parsed.data.OFFLINE_CA_MODE;
+  const caKeyId = stripSurroundingQuotes(rawEnv.OFFLINE_CA_KEY_ID) || 'ws-ca-p256-v1';
+  const kmsKeyVersion = stripSurroundingQuotes(rawEnv.OFFLINE_CA_KMS_KEY_VERSION);
+  const caPublicKeyPem = normalizePemEnv(rawEnv.OFFLINE_CA_PUBLIC_KEY_PEM);
+  const rawCaPrivateKeyPem = normalizePemEnv(rawEnv.OFFLINE_CA_PRIVATE_KEY);
+  const routingPrivateKeyBase64Url = stripSurroundingQuotes(
+    rawEnv.OFFLINE_SERVER_ROUTING_PRIVATE_KEY,
+  );
+
+  let offlineCa: OfflineCaConfig;
+  if (nodeEnv === 'production') {
+    if (rawCaMode === 'env') {
+      offlineCa = {
+        mode: 'kms',
+        configured: false,
+        misconfigurationReason:
+          'Env-based CA private key signing is strictly prohibited in production; Google Cloud KMS is required.',
+        keyId: caKeyId,
+        kmsKeyVersion,
+        publicKeyPem: caPublicKeyPem,
+        privateKeyPem: undefined,
+      };
+    } else if (!kmsKeyVersion) {
+      offlineCa = {
+        mode: 'kms',
+        configured: false,
+        misconfigurationReason:
+          'OFFLINE_CA_KMS_KEY_VERSION is not configured for production KMS signing.',
+        keyId: caKeyId,
+        kmsKeyVersion: undefined,
+        publicKeyPem: caPublicKeyPem,
+        privateKeyPem: undefined,
+      };
+    } else if (!kmsKeyVersionPattern.test(kmsKeyVersion)) {
+      offlineCa = {
+        mode: 'kms',
+        configured: false,
+        misconfigurationReason: 'OFFLINE_CA_KMS_KEY_VERSION does not match GCP KMS resource format.',
+        keyId: caKeyId,
+        kmsKeyVersion: undefined,
+        publicKeyPem: caPublicKeyPem,
+        privateKeyPem: undefined,
+      };
+    } else {
+      offlineCa = {
+        mode: 'kms',
+        configured: true,
+        keyId: caKeyId,
+        kmsKeyVersion,
+        publicKeyPem: caPublicKeyPem,
+        privateKeyPem: undefined,
+      };
+    }
+  } else {
+    const resolvedMode: OfflineCaMode | undefined =
+      rawCaMode ?? (kmsKeyVersion ? 'kms' : rawCaPrivateKeyPem ? 'env' : undefined);
+    const kmsValid = Boolean(kmsKeyVersion && kmsKeyVersionPattern.test(kmsKeyVersion));
+    const configured =
+      resolvedMode === 'kms'
+        ? kmsValid
+        : resolvedMode === 'env'
+          ? Boolean(rawCaPrivateKeyPem)
+          : false;
+    offlineCa = {
+      mode: resolvedMode,
+      configured,
+      ...(resolvedMode === 'kms' && kmsKeyVersion && !kmsValid
+        ? {
+            misconfigurationReason:
+              'OFFLINE_CA_KMS_KEY_VERSION does not match GCP KMS resource format.',
+          }
+        : {}),
+      keyId: caKeyId,
+      kmsKeyVersion: kmsValid ? kmsKeyVersion : undefined,
+      publicKeyPem: caPublicKeyPem,
+      privateKeyPem: resolvedMode === 'env' ? rawCaPrivateKeyPem : undefined,
+    };
+  }
+
   return {
-    nodeEnv: parsed.data.NODE_ENV,
+    nodeEnv,
     port: parsed.data.PORT,
     databaseUrl,
     databaseConfigured: Boolean(databaseUrl),
@@ -284,6 +406,11 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
       jwksUrl: mode === 'jwks' ? derivedJwksUrl : undefined,
       jwtSecret: mode === 'hs256' ? jwtSecret : undefined,
       audience,
+    },
+    offlineCa,
+    offlineRouting: {
+      configured: Boolean(routingPrivateKeyBase64Url),
+      privateKeyBase64Url: routingPrivateKeyBase64Url,
     },
   };
 }

@@ -20,9 +20,21 @@ export const EXPECTED_MILESTONE_03_TABLES = [
   'request_assignments',
   'verification_records',
 ] as const;
+export const EXPECTED_PHASE_1_OFFLINE_TABLES = [
+  'communication_consents',
+  'device_keys',
+  'organisation_intake_devices',
+  'offline_revocations',
+  'offline_message_packets',
+  'offline_delivery_acks',
+] as const;
 export const EXPECTED_APPLICATION_TABLES = [
   ...EXPECTED_FOUNDATION_TABLES,
   ...EXPECTED_MILESTONE_03_TABLES,
+] as const;
+export const EXPECTED_ALL_APPLICATION_TABLES = [
+  ...EXPECTED_APPLICATION_TABLES,
+  ...EXPECTED_PHASE_1_OFFLINE_TABLES,
 ] as const;
 export const EXPECTED_POST_MIGRATION_TABLES = [
   ...EXPECTED_APPLICATION_TABLES,
@@ -181,9 +193,11 @@ export function classifyMigrationState(input: {
   const pendingMigrations = localMigrations.filter((name) => !finishedMigrations.has(name));
 
   if (pendingMigrations.length === 0) {
-    const requiredTables = localSet.has('20261206194500_emergency_help_requests')
-      ? EXPECTED_APPLICATION_TABLES
-      : EXPECTED_FOUNDATION_TABLES;
+    const requiredTables = localSet.has('20261217120000_offline_bluetooth_phase1')
+      ? EXPECTED_ALL_APPLICATION_TABLES
+      : localSet.has('20261206194500_emergency_help_requests')
+        ? EXPECTED_APPLICATION_TABLES
+        : EXPECTED_FOUNDATION_TABLES;
     const missingTables = requiredTables.filter((table) => !existingAppTables.includes(table));
     if (missingTables.length > 0) {
       return {
@@ -240,7 +254,7 @@ async function inspectDatabaseState(
        WHERE schemaname = 'public'
          AND tablename = ANY($1::text[])
        ORDER BY tablename ASC`,
-      [[...EXPECTED_APPLICATION_TABLES]],
+      [[...EXPECTED_ALL_APPLICATION_TABLES]],
     );
     const existingAppTables = appTablesResult.rows.map((row) => row.tablename);
 
@@ -302,13 +316,17 @@ export async function verifyPostMigrationTables(directUrl: string): Promise<stri
 
   await client.connect();
   try {
+    const expectedVerificationTables = [
+      ...EXPECTED_ALL_APPLICATION_TABLES,
+      '_prisma_migrations',
+    ];
     const result = await client.query<{ tablename: string }>(
       `SELECT tablename
        FROM pg_tables
        WHERE schemaname = 'public'
          AND tablename = ANY($1::text[])
        ORDER BY tablename ASC`,
-      [[...EXPECTED_POST_MIGRATION_TABLES]],
+      [expectedVerificationTables],
     );
     const verifiedTables = result.rows.map((row) => row.tablename);
 

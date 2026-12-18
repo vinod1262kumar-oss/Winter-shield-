@@ -248,7 +248,7 @@ export const WinterSceneHost: React.FC<WinterSceneHostProps> = ({
       ref={containerRef}
       data-winter-scene={scene}
       data-winter-reduced-motion={prefersReducedMotion ? 'true' : 'false'}
-      className={`pointer-events-none relative overflow-hidden rounded-xl border border-white/25 bg-[#0A2A3E]/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_12px_-4px_rgba(8,30,44,0.38)] ${sizeClass}`}
+      className="pointer-events-none relative overflow-hidden rounded-2xl border border-white/20 bg-[#0A2A3E]/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_-4px_rgba(8,30,44,0.45)] w-full h-full"
     >
       <div className="h-full w-full pointer-events-none" aria-hidden="true">
         {scene === 'hockey' ? (
