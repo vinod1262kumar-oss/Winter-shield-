@@ -164,6 +164,10 @@ class BleDemoActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
+            if (!hasBluetoothPermissions()) {
+                logTextView.append("\nBluetooth status cannot be checked without the required permissions")
+                return
+            }
             val enabled = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
                 .adapter?.isEnabled == true
             Toast.makeText(
