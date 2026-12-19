@@ -197,7 +197,8 @@ internal class WinterShieldApi {
         return try {
             JSONObject(response.body)
         } catch (error: JSONException) {
-            throw JSONException("The authentication server returned an invalid session response.", error)
+            throw JSONException("The authentication server returned an invalid session response.")
+                .also { it.initCause(error) }
         }
     }
 
