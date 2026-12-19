@@ -58,17 +58,62 @@ jobs:
               echo "FOUND: $file"
             else
               echo "MISSING: $file"
+              exit 1
             fi
           done
 
           echo "Android directory contents:"
           find android -maxdepth 5 -type f | sort
 
+      - name: Validate Android authentication configuration
+        env:
+          WINTERSHIELD_SUPABASE_URL: ${{ secrets.WINTERSHIELD_SUPABASE_URL }}
+          WINTERSHIELD_SUPABASE_ANON_KEY: ${{ secrets.WINTERSHIELD_SUPABASE_ANON_KEY }}
+        run: |
+          set -eu
+
+          if [ -z "$WINTERSHIELD_SUPABASE_URL" ]; then
+            echo "::error::Missing GitHub Actions secret WINTERSHIELD_SUPABASE_URL"
+            exit 1
+          fi
+
+          if [ -z "$WINTERSHIELD_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Missing GitHub Actions secret WINTERSHIELD_SUPABASE_ANON_KEY"
+            exit 1
+          fi
+
+          case "$WINTERSHIELD_SUPABASE_URL" in
+            https://*) ;;
+            *)
+              echo "::error::Supabase URL must use HTTPS"
+              exit 1
+              ;;
+          esac
+
+          echo "Android authentication configuration is present."
+
       - name: Run unit tests, lint, and build Debug APK
-        run: gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
+        env:
+          WINTERSHIELD_SUPABASE_URL: ${{ secrets.WINTERSHIELD_SUPABASE_URL }}
+          WINTERSHIELD_SUPABASE_ANON_KEY: ${{ secrets.WINTERSHIELD_SUPABASE_ANON_KEY }}
+        run: |
+          gradle -p android \
+            :app:testDebugUnitTest \
+            :app:lintDebug \
+            :app:assembleDebug \
+            --stacktrace
 
       - name: Verify APK
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Debug APK was not generated."
+            exit 1
+          fi
+
+          echo "Debug APK generated successfully."
+          ls -lh "$APK_PATH"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -77,5 +122,6 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 
 
