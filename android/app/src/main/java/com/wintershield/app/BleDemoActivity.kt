@@ -82,6 +82,12 @@ class BleDemoActivity : AppCompatActivity() {
         if (!hasBluetoothPermissions()) {
             requestBluetoothPermissions()
         }
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (adapter == null) {
+            Toast.makeText(this, "Bluetooth is unsupported", Toast.LENGTH_LONG).show()
+        } else if (!adapter.isEnabled) {
+            logTextView.append("\nBluetooth is currently disabled")
+        }
     }
 
     private fun hasBluetoothPermissions(): Boolean {
@@ -133,6 +139,38 @@ class BleDemoActivity : AppCompatActivity() {
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                 REQUEST_ENABLE_BLUETOOTH
             )
+        } else {
+            // The caller proceeds after this availability check.
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_BLUETOOTH_PERMISSIONS) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        Toast.makeText(
+            this,
+            if (granted) "Bluetooth permissions granted" else "Bluetooth permissions denied",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    @Deprecated("Use the Activity Result API for enable-broadcast flows")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
+            val enabled = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
+                .adapter?.isEnabled == true
+            Toast.makeText(
+                this,
+                if (enabled) "Bluetooth enabled" else "Bluetooth remains disabled",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 

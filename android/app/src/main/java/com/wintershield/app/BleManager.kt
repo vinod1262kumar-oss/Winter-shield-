@@ -24,7 +24,7 @@ class BleManager(
     private val manager =
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
-    private val adapter: BluetoothAdapter
+    private val adapter: BluetoothAdapter?
         get() = manager.adapter
 
     private var advertiser: BluetoothLeAdvertiser? = null
@@ -139,7 +139,16 @@ class BleManager(
     }
 
     fun startAdvertising() {
-        val bluetoothAdvertiser = adapter.bluetoothLeAdvertiser
+        val bluetoothAdapter = adapter
+        if (bluetoothAdapter == null) {
+            onLog("Bluetooth is unsupported on this device")
+            return
+        }
+        if (!bluetoothAdapter.isEnabled) {
+            onLog("Bluetooth is disabled")
+            return
+        }
+        val bluetoothAdvertiser = bluetoothAdapter.bluetoothLeAdvertiser
         if (bluetoothAdvertiser == null) {
             onLog("BLE advertising is unavailable")
             return
@@ -193,7 +202,16 @@ class BleManager(
     }
 
     fun startScanning() {
-        scanner = adapter.bluetoothLeScanner
+        val bluetoothAdapter = adapter
+        if (bluetoothAdapter == null) {
+            onLog("Bluetooth is unsupported on this device")
+            return
+        }
+        if (!bluetoothAdapter.isEnabled) {
+            onLog("Bluetooth is disabled")
+            return
+        }
+        scanner = bluetoothAdapter.bluetoothLeScanner
 
         val filter = ScanFilter.Builder()
             .setServiceUuid(ParcelUuid(SERVICE_UUID))

@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -56,16 +57,21 @@ fun GlassCard(
 fun WinterPrimaryButton(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 58.dp)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
         shape = CircleShape,
-        color = Color.Transparent,
+        color = Color.Transparent.copy(alpha = if (enabled) 1f else 0.55f),
         border = BorderStroke(1.5.dp, EmeraldRim),
         shadowElevation = 10.dp
     ) {
@@ -76,6 +82,7 @@ fun WinterPrimaryButton(
                         listOf(Color(0xFF0B5846), EmeraldBright, Color(0xFF0C6D58))
                     )
                 )
+                .alpha(if (enabled) 1f else 0.55f)
                 .padding(horizontal = 24.dp, vertical = 17.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

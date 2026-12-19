@@ -64,8 +64,8 @@ jobs:
           echo "Android directory contents:"
           find android -maxdepth 5 -type f | sort
 
-      - name: Build Debug APK
-        run: gradle -p android :app:assembleDebug --stacktrace
+      - name: Run unit tests, lint, and build Debug APK
+        run: gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
 
       - name: Verify APK
         run: test -s android/app/build/outputs/apk/debug/app-debug.apk

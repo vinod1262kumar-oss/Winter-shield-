@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wintershield.app.R
+import com.wintershield.app.auth.AuthUiState
 import com.wintershield.app.ui.components.WinterBackdrop
 import com.wintershield.app.ui.components.WinterShieldMark
 import com.wintershield.app.ui.theme.EmeraldRim
@@ -31,13 +32,27 @@ import com.wintershield.app.ui.theme.IceCard
 import com.wintershield.app.ui.theme.SkyDeep
 
 @Composable
-fun WinterShieldApp(onOpenBleConsole: () -> Unit) {
+fun WinterShieldApp(
+    authState: AuthUiState,
+    authBusy: Boolean,
+    onOpenBleConsole: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+    onRefreshAccount: () -> Unit,
+    onOpenWorkspace: () -> Unit
+) {
     Box(modifier = Modifier.fillMaxSize()) {
         WinterBackdrop()
         Column(modifier = Modifier.fillMaxSize()) {
             WinterTopBar()
             OverviewScreen(
                 onOpenBleConsole = onOpenBleConsole,
+                authState = authState,
+                authBusy = authBusy,
+                onSignIn = onSignIn,
+                onSignOut = onSignOut,
+                onRefreshAccount = onRefreshAccount,
+                onOpenWorkspace = onOpenWorkspace,
                 modifier = Modifier.weight(1f)
             )
             WinterBottomNavigation(onOpenBleConsole = onOpenBleConsole)

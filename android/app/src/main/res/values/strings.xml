@@ -9,4 +9,27 @@
     <string name="emergency_notice">Saving a WinterShield help request does not automatically contact or dispatch emergency services (999/112). In an immediate life-threatening emergency, contact emergency services directly.</string>
     <string name="navigation_home">Home</string>
     <string name="navigation_ble_console">BLE console</string>
+    <string name="auth_title">WinterShield account</string>
+    <string name="auth_loading">Checking your secure session...</string>
+    <string name="auth_unconfigured_title">Authentication setup required</string>
+    <string name="auth_unconfigured_body">This build is missing the public Supabase configuration required to sign in.</string>
+    <string name="auth_signed_out_title">Sign in to WinterShield</string>
+    <string name="auth_signed_out_body">Continue securely with your Google account. Your access is confirmed by WinterShield.</string>
+    <string name="auth_signed_in_title">Account verified</string>
+    <string name="auth_unprovisioned_title">Profile setup required</string>
+    <string name="auth_inactive_title">Account access unavailable</string>
+    <string name="auth_organisation_pending_title">Organisation review pending</string>
+    <string name="auth_unauthorized_title">Access not authorized</string>
+    <string name="auth_expired_title">Session expired</string>
+    <string name="auth_service_unavailable_title">Connection unavailable</string>
+    <string name="auth_error_title">Sign-in could not be completed</string>
+    <string name="auth_sign_in">Continue with Google</string>
+    <string name="auth_sign_out">Sign out</string>
+    <string name="auth_refresh">Refresh account status</string>
+    <string name="auth_profile_name">Name: %1$s</string>
+    <string name="auth_profile_role">Server role: %1$s</string>
+    <string name="auth_profile_status">Account status: %1$s</string>
+    <string name="auth_org_status">Organisation approval: %1$s</string>
+    <string name="auth_default_access_note">Workspace access is controlled by the WinterShield server. This app does not let you choose a role.</string>
+    <string name="auth_work_in_progress">Authentication request in progress...</string>
 </resources>
