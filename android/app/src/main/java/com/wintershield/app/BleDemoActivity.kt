@@ -21,6 +21,7 @@ class BleDemoActivity : AppCompatActivity() {
     private lateinit var bleManager: BleManager
     private lateinit var logTextView: TextView
     private lateinit var scrollView: ScrollView
+    private var pendingBluetoothAction: (() -> Unit)? = null
 
     companion object {
         private const val REQUEST_BLUETOOTH_PERMISSIONS = 1001
@@ -44,12 +45,7 @@ class BleDemoActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnStartServer).setOnClickListener {
-            if (hasBluetoothPermissions()) {
-                checkAndEnableBluetooth()
-                bleManager.startAdvertising()
-            } else {
-                requestBluetoothPermissions()
-            }
+            runWhenBluetoothReady { bleManager.startAdvertising() }
         }
 
         findViewById<Button>(R.id.btnStopServer).setOnClickListener {
@@ -57,21 +53,14 @@ class BleDemoActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnStartScan).setOnClickListener {
-            if (hasBluetoothPermissions()) {
-                checkAndEnableBluetooth()
-                bleManager.startScanning()
-            } else {
-                requestBluetoothPermissions()
-            }
+            runWhenBluetoothReady { bleManager.startScanning() }
         }
 
         findViewById<Button>(R.id.btnSendTest).setOnClickListener {
-            if (hasBluetoothPermissions()) {
+            runWhenBluetoothReady {
                 bleManager.sendHarmlessTestMessage(
                     "WINTERSHIELD TEST: Harmless connectivity check"
                 )
-            } else {
-                requestBluetoothPermissions()
             }
         }
 
@@ -125,7 +114,12 @@ class BleDemoActivity : AppCompatActivity() {
         )
     }
 
-    private fun checkAndEnableBluetooth() {
+    private fun runWhenBluetoothReady(action: () -> Unit) {
+        if (!hasBluetoothPermissions()) {
+            pendingBluetoothAction = action
+            requestBluetoothPermissions()
+            return
+        }
         val manager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val adapter: BluetoothAdapter? = manager.adapter
 
@@ -134,13 +128,25 @@ class BleDemoActivity : AppCompatActivity() {
             return
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingBluetoothAction = action
+            requestBluetoothPermissions()
+            return
+        }
+
         if (!adapter.isEnabled) {
+            pendingBluetoothAction = action
             startActivityForResult(
                 Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),
                 REQUEST_ENABLE_BLUETOOTH
             )
         } else {
-            // The caller proceeds after this availability check.
+            action()
         }
     }
 
@@ -153,6 +159,12 @@ class BleDemoActivity : AppCompatActivity() {
         if (requestCode != REQUEST_BLUETOOTH_PERMISSIONS) return
         val granted = grantResults.isNotEmpty() &&
             grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        val action = pendingBluetoothAction
+        pendingBluetoothAction = null
+        if (granted && action != null) {
+            runWhenBluetoothReady(action)
+            return
+        }
         Toast.makeText(
             this,
             if (granted) "Bluetooth permissions granted" else "Bluetooth permissions denied",
@@ -164,17 +176,13 @@ class BleDemoActivity : AppCompatActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_ENABLE_BLUETOOTH) {
-            if (!hasBluetoothPermissions()) {
-                logTextView.append("\nBluetooth status cannot be checked without the required permissions")
-                return
+            val action = pendingBluetoothAction
+            pendingBluetoothAction = null
+            if (resultCode == RESULT_OK && action != null && hasBluetoothPermissions()) {
+                action()
+            } else {
+                Toast.makeText(this, "Bluetooth remains disabled", Toast.LENGTH_LONG).show()
             }
-            val enabled = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
-                .adapter?.isEnabled == true
-            Toast.makeText(
-                this,
-                if (enabled) "Bluetooth enabled" else "Bluetooth remains disabled",
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
